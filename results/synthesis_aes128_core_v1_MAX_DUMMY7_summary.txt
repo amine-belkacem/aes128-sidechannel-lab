@@ -1,0 +1,7 @@
+device EP4CE115F29C7, Quartus Prime Lite, corner Slow 1200mV 85C Model Fmax Summary
+5 seeds: [1, 2, 3, 4, 5]
+logic elements : 5760.0 +/- 0.0 (min 5760.0, max 5760.0)
+registers      : 656.0 +/- 0.0 (min 656.0, max 656.0)
+memory bits    : 0.0 +/- 0.0 (min 0.0, max 0.0)
+Fmax (MHz)     : 101.6 +/- 0.6 (min 101.1, max 102.3)
+restricted Fmax: 101.6 +/- 0.6 (min 101.1, max 102.3)

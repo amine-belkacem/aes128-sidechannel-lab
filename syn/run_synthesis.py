@@ -2,13 +2,16 @@
 
     python syn/run_synthesis.py                       # aes128_core, seeds 1..5
     python syn/run_synthesis.py --top aes128_core --seeds 1 2 3
+    python syn/run_synthesis.py --top aes128_core_v1 --generic MAX_DUMMY=15
 
 Why several seeds: the fitter result (and above all Fmax) depends on the
 placement seed. One run gives a single lucky or unlucky number; five runs
 give a mean and a spread, which is what I report.
 
 Quartus is found through QUARTUS_ROOTDIR, else at the default Windows
-install path of Quartus Prime Lite 25.1. Results go to results/synthesis_<top>.csv.
+install path of Quartus Prime Lite 25.1. Results go to
+results/synthesis_<top>[_<generics>].csv. Every core uses the same 10 ns
+constraint, syn/aes128_core.sdc.
 """
 
 from __future__ import annotations
@@ -84,11 +87,17 @@ def parse_fmax(path: Path, clock: str = "clk") -> tuple[float, float]:
     return float(row.group(1)), float(row.group(2))
 
 
-def compile_seed(top: str, seed: int) -> SeedResult:
-    work = SYN / "work" / f"{top}_seed{seed}"
+def run_tag(top: str, generics: list[str]) -> str:
+    """aes128_core_v1 + ["MAX_DUMMY=15"] -> "aes128_core_v1_MAX_DUMMY15"."""
+    return "_".join([top] + [g.replace("=", "") for g in generics])
+
+
+def compile_seed(top: str, seed: int, generics: list[str] | None = None) -> SeedResult:
+    generics = generics or []
+    work = SYN / "work" / f"{run_tag(top, generics)}_seed{seed}"
     work.mkdir(parents=True, exist_ok=True)
     cmd = [str(quartus_sh()), "-t", str(SYN / "compile_core.tcl"), top, str(seed),
-           str(ROOT / "rtl"), str(SYN / f"{top}.sdc")]
+           str(ROOT / "rtl"), str(SYN / "aes128_core.sdc"), *generics]
     log = work / "quartus.log"
     with log.open("w", encoding="utf-8") as out:
         code = subprocess.run(cmd, cwd=work, stdout=out, stderr=subprocess.STDOUT).returncode
@@ -119,25 +128,28 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--top", default="aes128_core")
     parser.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3, 4, 5])
+    parser.add_argument("--generic", action="append", default=[], metavar="NAME=VALUE",
+                        help="top-level generic, can be repeated")
     args = parser.parse_args()
+    tag = run_tag(args.top, args.generic)
 
     results = []
     for seed in args.seeds:
-        print(f"compiling {args.top}, seed {seed} ...", flush=True)
-        result = compile_seed(args.top, seed)
+        print(f"compiling {tag}, seed {seed} ...", flush=True)
+        result = compile_seed(args.top, seed, args.generic)
         print(f"  {result}", flush=True)
         results.append(result)
 
     out_dir = ROOT / "results"
     out_dir.mkdir(exist_ok=True)
-    csv_path = out_dir / f"synthesis_{args.top}.csv"
+    csv_path = out_dir / f"synthesis_{tag}.csv"
     with csv_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(asdict(results[0])))
         writer.writeheader()
         writer.writerows(asdict(r) for r in results)
 
     summary = summarize(results)
-    (out_dir / f"synthesis_{args.top}_summary.txt").write_text(
+    (out_dir / f"synthesis_{tag}_summary.txt").write_text(
         f"device EP4CE115F29C7, Quartus Prime Lite, corner {STA_CORNER}\n{summary}\n",
         encoding="utf-8")
     print(summary)

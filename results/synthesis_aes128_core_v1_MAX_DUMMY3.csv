@@ -1,0 +1,6 @@
+top,seed,logic_elements,registers,memory_bits,fmax_mhz,restricted_fmax_mhz
+aes128_core_v1,1,5758,654,0,100.24,100.24
+aes128_core_v1,2,5758,654,0,101.73,101.73
+aes128_core_v1,3,5758,654,0,102.28,102.28
+aes128_core_v1,4,5758,654,0,99.84,99.84
+aes128_core_v1,5,5758,654,0,103.06,103.06

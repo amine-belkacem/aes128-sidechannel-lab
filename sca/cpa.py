@@ -92,11 +92,23 @@ def hyp_first_round_hd(plaintexts: np.ndarray, j: int) -> np.ndarray:
     return HW8[x ^ SBOX[x]]
 
 
+def hyp_load_hw(x: np.ndarray, j: int) -> np.ndarray:
+    """Load edge: HW(x[j] ^ k) with x = previous register content ^ plaintext.
+
+    The register goes from the previous ciphertext C' to P ^ K, so it flips
+    HW(C' ^ P ^ K) bits. The model is linear in k: the complement guess
+    gives exactly -rho, so this model needs a signed score (see
+    evaluation.run_cpa_experiments(signed=True)). Not in LEAKAGE_MODELS.
+    """
+    return HW8[x[:, j][:, None] ^ _guesses()]
+
+
 hyp_last_round_hd.round_key = 10
 hyp_last_round_sbox_in_hw.round_key = 10
 hyp_last_round_hd_same_byte.round_key = 10
 hyp_first_round_sbox_out_hw.round_key = 0
 hyp_first_round_hd.round_key = 0
+hyp_load_hw.round_key = 0
 
 LEAKAGE_MODELS = {
     "last round, HD(S9[p], C[p])": hyp_last_round_hd,

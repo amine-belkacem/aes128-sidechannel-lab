@@ -11,11 +11,13 @@ The question I want to answer with my own numbers: **does a countermeasure
 that looks secure with a register-level leakage model still hold once the
 glitches of the real netlist are taken into account?**
 
-> **Status: milestone 4 of 9.** The unprotected core is verified and
+> **Status: milestone 5 of 9.** The unprotected core is verified and
 > synthesized, a CPA on traces simulated from it recovers the full 128-bit
 > key, the attack is measured properly (success rate, traces needed against
-> noise, TVLA), and the same tooling now breaks a real FPGA implementation
-> from a public set of oscilloscope traces. No countermeasure yet.
+> noise, TVLA), the same tooling breaks a real FPGA implementation from
+> public oscilloscope traces, and the first countermeasure (random dummy
+> rounds) is built, attacked and costed: 28 times more traces for an
+> unprofiled attacker at D = 15, but only 3.7 times for a profiled one.
 
 ![Correlation of the 256 guesses for one key byte](figures/m2_correlation_vs_guess.png)
 
@@ -27,8 +29,8 @@ glitches of the real netlist are taken into account?**
 | M2 | Hamming-distance traces from simulation, CPA recovers the key | done |
 | M3 | Success rate, guessing entropy, traces needed vs SNR, TVLA | done |
 | M4 | Same attack on a public set of real FPGA traces | done |
-| M5 | V1: random dummy rounds (hiding) | next |
-| M6 | Glitch-aware traces from the post-fit Quartus netlist | |
+| M5 | V1: random dummy rounds (hiding) | done |
+| M6 | Glitch-aware traces from the post-fit Quartus netlist | next |
 | M7 | V2: naive Boolean masking, register model vs glitch model | |
 | M8 | V3: Domain-Oriented Masking, second-order attack | |
 | M9 | Consolidation, v1.0 | |
@@ -74,7 +76,8 @@ contains the resulting ROM logic.
 | `tests/test_metrics.py` (10 tests) | Welch t worked out by hand, TVLA silent on pure noise and alert on a 0.1σ shift, order 2 sees a variance change that order 1 misses, SR/GE/N90 on hand-made rank tables, repeated experiments reproducible and correct | pass |
 | `tests/test_real_traces.py` (7 tests) | REASSURE loader on small synthetic .mat files, a single corrupted ciphertext rejected with its row, first-round models worked out by hand, key recovery from first-round round key | pass |
 | `tests/test_pairwise.py` (5 tests) | two-byte prediction by hand (SBOX(00) ⊕ SBOX(01) = 1f, HW 5), running correlation = `numpy.corrcoef`, greedy pair selection by hand, all 8 pairs recovered from synthetic traces at 600 traces and **not** at 20 | pass |
-| fault injection | `tb_aes_kat` with one expected bit flipped **must fail** | fails as expected |
+| `tb_aes_v1_random`, `tb_trace_dump_v1`, `tests/test_dummy_rounds.py` | V1 core, see [milestone 5](#first-countermeasure-random-dummy-rounds-milestone-5) | pass |
+| fault injection | `tb_aes_kat` with one expected bit flipped, and `tb_aes_v1_random` expecting one cycle less, **must fail** | both fail as expected |
 
 Every testbench prints `ECHEC <check>: obtenu <value>, attendu <value>` on a
 mismatch and ends with `severity failure`, so GHDL returns a non-zero exit
@@ -347,6 +350,185 @@ with a bootstrap 95 % confidence interval (same code as M3).
   measured value a little above the estimate.
 - Pair (2, 6) is the weakest point of this implementation: 92 traces.
 
+## First countermeasure: random dummy rounds (milestone 5)
+
+V1 (`rtl/aes128_core_v1.vhd`) is a *hiding* countermeasure: it does not
+change what leaks, only **when** it leaks. Each block runs D dummy rounds
+on random data next to the 11 real operations (the load, then rounds 1 to
+10), with the same round logic. The latency is constant, D + 12 cycles,
+so the timing does not give the position away.
+
+### Where to put the dummy rounds
+
+Before writing any VHDL I computed, exactly, where the attacked operation
+lands for three placements (`sca/dummy_rounds.py`). If it sits in slot s
+with probability p_s, a CPA on the best single slot needs 1/p_max² times
+more traces, and a CPA on the sum of the slots (integration) 1/Σp_s² times
+more, if all slots have the same variance. The attacker picks the weaker of
+the two natural targets, the load and round 10:
+
+| D | coin per slot | uniform interleaving | random start (V1) |
+|---|---|---|---|
+| 3 | 1.02 | 1.54 | **4** |
+| 7 | 1.42 | 2.24 | **8** |
+| 15 | 3.0 | 3.63 | **16** |
+| 63 | 3.0 | 11.97 | **64** |
+
+*Traces factor of the integration attack on the weaker target.*
+
+- **A fair coin per slot hides almost nothing.** The dummies are spent
+  early, so round 10 lands in the last slot most of the time, and the load
+  is in slot 1 half of the time whatever D is: the factor never passes 3.
+- **Uniform interleaving is better, but round 10 is the last of 11 random
+  positions**, so it still piles up at the end.
+- **A random start** (delta dummy rounds, uniform in 0..D, then the 11 real
+  operations in a row, then D − delta dummy rounds) spreads both targets
+  uniformly over D + 1 slots: factor D + 1, and (D + 1)² for a single slot.
+  This is what V1 implements. Its known weakness: the real operations stay
+  together, so finding one of them realigns all of them. I measured that
+  below.
+
+![Placements](figures/m5_placements.png)
+
+### The core
+
+One round unit and one key-schedule unit, shared through multiplexers
+between the real registers and two dummy registers (state and key) loaded
+with 256 random bits at each start. The plaintext is latched at start and
+loaded into the state at slot delta + 1, so the key whitening is hidden
+too. The ciphertext port stays at zero until `done`. The random bits come
+from two ports (`rnd`, 256 bits, and `rnd_delay`); the random number
+generator behind them is outside the core and not counted in the area.
+
+The rule I kept: **every slot must flip two 128-bit registers**, or one
+trace shows where the real work is.
+
+| Slot | Registers that flip |
+|---|---|
+| dummy round | dummy state + dummy key |
+| load | state + dummy key |
+| real round | state + round key |
+
+My first version did not advance the dummy key in the load slot. The
+register dump showed it at once: about 64 flips in that slot, about 128
+everywhere else, a marker for delta readable in a single trace. I fixed it
+before running any attack.
+
+### Verification
+
+- `tb_aes_v1_random`, for D = 0, 3 and 15: 10 000 random blocks each,
+  ciphertext against pyca/cryptography, latency exactly D + 12 cycles,
+  ciphertext port at zero while busy, every delay 0..D exercised (30 000
+  checks per D). With `--inject-fault` the expected latency is off by one
+  cycle and the run must fail; CI checks that it does.
+- `tb_trace_dump_v1` reads the five internal registers through VHDL-2008
+  external names and writes the flips of each one on every edge. A Python
+  model of the core recomputes them: 200 blocks × 15 edges × 5 registers
+  match exactly, in CI. The attack pools are checked the same way (first
+  200 blocks of each).
+- `tests/test_dummy_rounds.py` (19 tests): the three placements worked out
+  by hand for small D (with D = 1 and uniform interleaving, round 10 is in
+  slot 11 with probability 1/12), the flips of the FIPS-197 C.1 block slot
+  by slot (load slot: HW(P ⊕ K) = 32), a corrupted dump caught with its
+  block, edge and register, and the signed score needed by the load model.
+
+### Attacks on V1
+
+One pool of 200 000 GHDL encryptions per D, with no added noise: the trace
+is the total number of flipped bits of the five data registers on each
+edge, so the dummy registers provide the noise. 100 experiments per attack,
+N90 with a bootstrap 95 % interval, as in M3.
+
+- **Integration on round 10**: sum of the D + 1 slots where round 10 can be.
+- **Best single slot on round 10**: CPA on each of these slots, best |ρ|.
+- **Integration on the load**: the state register goes from the previous
+  ciphertext C′ to P ⊕ K, so it flips HW(C′ ⊕ P ⊕ K) bits. The model is
+  linear in K: the complement of the right key gives exactly −ρ, so the
+  score is the signed correlation.
+
+| D | ρ, round 10 sum: measured / theory | N90 per byte, round 10 sum | N90 full key, round 10 sum [95 % CI] | N90 full key, single slot | N90 full key, load sum |
+|---|---|---|---|---|---|
+| 0 | 0.250 / 0.251 | 314 | 541 [494, 541] | same attack | 2 346 |
+| 3 | 0.105 / 0.105 | 1 800 | 3 293 [2 918, 3 293] | 6 878 | 7 877 |
+| 7 | 0.071 / 0.071 | 4 155 | 7 102 [6 212, 7 102] | theory: 44 801 per byte | 17 190 |
+| 15 | 0.049 / 0.050 | 8 356 | **15 000** [12 959, 15 000] | theory: 191 602 per byte | 42 924 |
+
+The single-slot attack at D = 7 and 15 would need more traces than the
+pool holds, so only its theory is given (its measured correlation matches
+the theory: 0.0250 / 0.0248 and 0.0119 / 0.0120).
+
+![Traces needed against D](figures/m5_traces_needed.png)
+
+- **The theory holds**: the correlation of the right key, measured on the
+  whole pool, matches the prediction within 2 % for every attack and every
+  D. The prediction needs no key: the signal Var(h) = 2 is diluted by
+  1/(D + 1), and the noise is the variance of the attacked sample, measured.
+- **D = 15 multiplies the traces needed by about 28** (full key, 541 →
+  15 000), not 16: the integrated sample adds D + 1 slots of variance 64
+  each, against 32 for the single real slot. A single-slot attacker is much
+  worse off (×450 in theory), so integration is the attack to beat.
+- The load edge, a target I had not used before, is weaker than round 10.
+  The model is linear, so wrong keys close to the right one correlate too,
+  which is why it needs about 1.5 times what the Mangard formula says. It
+  was there in V0 as well.
+
+### The weak point: the real rounds can be found
+
+With a fixed key, the round keys are fixed too: a real round flips the
+state (random, variance 32) plus a **constant** number of key bits, where a
+dummy round flips two random registers (variance 64). Ten consecutive
+low-variance slots mark the real computation. I tried to read delta from
+a single trace:
+
+| D | chance | unprofiled (window closest to the mean) | profiled (Gaussian templates) | N90 full key after profiled realignment |
+|---|---|---|---|---|
+| 3 | 25 % | 33 % | 78 % | 946 |
+| 7 | 12.5 % | 21 % | 67 % | 1 353 |
+| 15 | 6.25 % | 13 % | **55 %** | **2 005** [2 005, 2 250] |
+
+- **Without profiling it does not pay**: realigning on the guessed delta
+  gives a lower correlation than plain integration.
+- **With profiling** (an identical device with the same key and known
+  delta; templates built on half of the pool, tested on the other half),
+  delta is right in 55 % of the traces at D = 15, and the full key falls
+  with about 2 000 traces instead of 15 000. **Against this attacker V1
+  only buys a factor 3.7 over D = 0.**
+- More dummy rounds are not the fix: the key register itself must stop
+  being predictable. That is what masking (V2, V3) does.
+
+### TVLA
+
+Fixed against random plaintexts, 40 000 traces, no added noise:
+
+| | D = 0 | D = 15 |
+|---|---|---|
+| \|t\| at the start edge (plaintext register, no key involved) | 131 | 131 |
+| max \|t\|, all other slots | 290 | 21.8 |
+| traces until \|t\| > 4.5 on those slots | 20 | 2 238 |
+
+![TVLA on V1](figures/m5_tvla.png)
+
+Hiding lowers the statistic, but **V1 still fails TVLA**, as it should:
+the leakage is still there, only spread out.
+
+### Cost (Quartus, 5 seeds per D)
+
+| | V0 | V1, D = 0 | D = 3 | D = 7 | D = 15 |
+|---|---|---|---|---|---|
+| Logic elements | 4 890 | 5 735 | 5 758 | 5 760 | 5 761 |
+| Registers | 262 | 649 | 654 | 656 | 658 |
+| Fmax, mean ± std (MHz) | 105.7 ± 2.7 | 101.4 ± 1.3 | 101.4 ± 1.4 | 101.6 ± 0.6 | 101.1 ± 1.0 |
+| Latency (cycles) | 11 | 12 | 15 | 19 | 27 |
+| Throughput (Mbit/s) | 1 230 | 1 082 | 866 | 685 | 479 |
+| Random bits per block | 0 | 256 | 258 | 259 | 260 |
+
+![Cost of V1](figures/m5_cost.png)
+
+The area is paid once (three more 128-bit registers and the multiplexers,
++18 % logic) and does not grow with D; D costs throughput. At D = 15 the
+core runs at 39 % of the V0 throughput, for a factor 28 against an
+unprofiled attacker and 3.7 against a profiled one.
+
 ## Run it yourself
 
 ```bash
@@ -358,6 +540,8 @@ python syn/run_synthesis.py              # Quartus, 5 seeds (needs Quartus Lite)
 python scripts/m2_first_attack.py        # GHDL traces + CPA + figures (needs GHDL)
 python scripts/m3_attack_metrics.py      # SR, GE, N90 vs noise, TVLA (~15 min)
 python scripts/m4_real_traces.py         # downloads 116 MB from Zenodo, ~70 min the first time
+python syn/run_synthesis.py --top aes128_core_v1 --generic MAX_DUMMY=15   # also 0, 3, 7
+python scripts/m5_dummy_rounds.py        # V1: GHDL pools, attacks, TVLA (~45 min)
 ```
 
 GHDL is found on `PATH` or through the `GHDL` environment variable, Quartus
@@ -366,11 +550,13 @@ through `QUARTUS_ROOTDIR`.
 ## Repository layout
 
 ```text
-rtl/       VHDL: aes_pkg.vhd (round functions, S-box), aes128_core.vhd (V0)
+rtl/       VHDL: aes_pkg.vhd (round functions, S-box), aes128_core.vhd (V0),
+           aes128_core_v1.vhd (V1, random dummy rounds)
 tb/        self-checking testbenches, register dump for the traces
 sca/       Python: reference model (aes_ref), leakage model (leakage), CPA (cpa),
            metrics (SR, GE, N90, TVLA), repeated experiments (evaluation),
-           REASSURE loader (reassure), two-byte CPA (pairwise)
+           REASSURE loader (reassure), two-byte CPA (pairwise),
+           dummy-round schedules and V1 register model (dummy_rounds)
 tests/     pytest
 scripts/   vector generation, testbench runner, experiments
 syn/       Quartus scripts and timing constraints

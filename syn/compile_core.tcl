@@ -1,6 +1,6 @@
 # compile_core.tcl -- create and compile one Quartus project for a core.
 #
-#   quartus_sh -t compile_core.tcl <top_entity> <seed> <rtl_dir> <sdc_file>
+#   quartus_sh -t compile_core.tcl <top_entity> <seed> <rtl_dir> <sdc_file> [NAME=VALUE ...]
 #
 # Target: Cyclone IV E EP4CE115F29C7 (the DE2-115 device), Quartus Prime Lite.
 # Every data port is a virtual pin, so the numbers describe the core alone
@@ -9,11 +9,12 @@
 package require ::quartus::project
 package require ::quartus::flow
 
-if {[llength $argv] != 4} {
-    puts "usage: quartus_sh -t compile_core.tcl <top> <seed> <rtl_dir> <sdc_file>"
+if {[llength $argv] < 4} {
+    puts "usage: quartus_sh -t compile_core.tcl <top> <seed> <rtl_dir> <sdc_file> \[NAME=VALUE ...\]"
     exit 2
 }
 lassign $argv top seed rtl_dir sdc_file
+set generics [lrange $argv 4 end]
 
 project_new $top -overwrite
 
@@ -29,8 +30,15 @@ set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
 set_global_assignment -name VHDL_FILE [file join $rtl_dir aes_pkg.vhd]
 set_global_assignment -name VHDL_FILE [file join $rtl_dir ${top}.vhd]
 
-# all ports except the clock become virtual pins
-foreach port {rst start key[*] plaintext[*] ciphertext[*] busy done} {
+# top-level generics, e.g. MAX_DUMMY=15 for the V1 core
+foreach g $generics {
+    lassign [split $g "="] name value
+    set_parameter -name $name $value
+}
+
+# all ports except the clock become virtual pins (rnd ports exist from V1 on;
+# an assignment to a missing port is only a warning)
+foreach port {rst start key[*] plaintext[*] rnd[*] rnd_delay[*] ciphertext[*] busy done} {
     set_instance_assignment -name VIRTUAL_PIN ON -to $port
 }
 

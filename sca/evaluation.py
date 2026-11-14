@@ -28,7 +28,8 @@ def run_cpa_experiments(clean_traces: np.ndarray, ciphertexts: np.ndarray, k10: 
                         sigma: float, n_experiments: int, checkpoints: Sequence[int],
                         seed: int, sigma_index: int = 0,
                         samples: Sequence[int] | None = None,
-                        hypothesis_fn=cpa.last_round_hypotheses) -> np.ndarray:
+                        hypothesis_fn=cpa.last_round_hypotheses,
+                        signed: bool = False) -> np.ndarray:
     """Return ranks of shape (n_experiments, len(checkpoints), 16), dtype int16.
 
     clean_traces: (P, S) traces of the pool (noise-free for simulation, or
@@ -36,6 +37,8 @@ def run_cpa_experiments(clean_traces: np.ndarray, ciphertexts: np.ndarray, k10: 
     leakage model (plaintexts for a first-round model); k10: the correct
     bytes of the round key the model targets.
     samples: trace samples given to the attack (default: all of them).
+    signed: score each guess by its largest positive correlation instead of
+    its largest |rho|; needed for linear models such as cpa.hyp_load_hw.
     """
     checkpoints = np.asarray(checkpoints, dtype=int)
     n_pool = clean_traces.shape[0]
@@ -60,6 +63,7 @@ def run_cpa_experiments(clean_traces: np.ndarray, ciphertexts: np.ndarray, k10: 
             for m, stop in enumerate(checkpoints):
                 acc.update(hyp[done:stop], traces[done:stop])
                 done = stop
-                scores = np.abs(acc.correlation()).max(axis=1)
+                rho = acc.correlation()
+                scores = (rho if signed else np.abs(rho)).max(axis=1)
                 ranks[e, m, j] = cpa.key_rank(scores, k10[j])
     return ranks

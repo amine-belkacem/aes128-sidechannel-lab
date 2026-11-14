@@ -7,8 +7,9 @@ GHDL environment variable, else from PATH.
     python scripts/run_hdl_tests.py --count 200     # fewer random blocks
     python scripts/run_hdl_tests.py --inject-fault  # must report a failure
 
-With --inject-fault, tb_aes_kat runs with one expected bit flipped. The
-script exits 0 only if that run FAILS, which proves the checker works.
+With --inject-fault, tb_aes_kat runs with one expected bit flipped and
+tb_aes_v1_random expects one cycle less. The script exits 0 only if both
+runs FAIL, which proves the checkers work.
 """
 
 from __future__ import annotations
@@ -28,12 +29,17 @@ BUILD = ROOT / "build" / "ghdl"
 SOURCES = [
     "rtl/aes_pkg.vhd",
     "rtl/aes128_core.vhd",
+    "rtl/aes128_core_v1.vhd",
     "tb/tb_aes_util_pkg.vhd",
     "tb/tb_aes_pkg.vhd",
     "tb/tb_aes_kat.vhd",
     "tb/tb_aes_random.vhd",
     "tb/tb_trace_dump.vhd",
+    "tb/tb_aes_v1_random.vhd",
+    "tb/tb_trace_dump_v1.vhd",
 ]
+V1_DUMMY_VALUES = (0, 3, 15)      # D values tested for the V1 core
+V1_DUMP_CHECK_DUMMY = 3
 DUMP_CHECK_TRACES = 200   # register dump compared to the Python model in CI
 DUMP_CHECK_KEY = bytes.fromhex("2b7e151628aed2a6abf7158809cf4f3c")
 
@@ -109,6 +115,47 @@ def check_register_dump(ghdl: str) -> bool:
     return True
 
 
+def record_dump_v1(ghdl: str, key: bytes, plaintexts, rnd, delays, max_dummy: int,
+                   out_dir: Path) -> Path:
+    """Run tb_trace_dump_v1 and return the path of the dump file."""
+    sys.path.insert(0, str(ROOT))
+    from sca.dummy_rounds import write_inputs
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    inputs, dump = out_dir / "trace_inputs_v1.txt", out_dir / "trace_dump_v1.txt"
+    write_inputs(inputs, key, plaintexts, rnd, delays)
+    code, seconds = elab_run(ghdl, "tb_trace_dump_v1",
+                             {"INPUT_FILE": str(inputs), "DUMP_FILE": str(dump),
+                              "MAX_DUMMY": str(max_dummy)})
+    if code != 0:
+        sys.exit("tb_trace_dump_v1 failed")
+    print(f"--> tb_trace_dump_v1 (D = {max_dummy}): {len(plaintexts)} encryptions "
+          f"in {seconds:.1f} s", flush=True)
+    return dump
+
+
+def check_dump_v1(ghdl: str) -> bool:
+    """Every flip of the five V1 registers must match the Python model."""
+    import numpy as np
+    sys.path.insert(0, str(ROOT))
+    from sca.dummy_rounds import read_dump, verify_dump
+
+    rng = np.random.default_rng(2027)
+    n, d = DUMP_CHECK_TRACES, V1_DUMP_CHECK_DUMMY
+    pts = rng.integers(0, 256, size=(n, 16), dtype=np.uint8)
+    rnd = rng.integers(0, 256, size=(n, 32), dtype=np.uint8)
+    delays = rng.integers(0, 256, size=n, dtype=np.uint8)
+    path = record_dump_v1(ghdl, DUMP_CHECK_KEY, pts, rnd, delays, d, BUILD / "dump_check_v1")
+    try:
+        verify_dump(read_dump(path, d), DUMP_CHECK_KEY, rnd, delays, d)
+    except (AssertionError, ValueError) as err:
+        print(f"--> V1 register dump check: FAIL\n{err}")
+        return False
+    print(f"--> V1 register dump check: PASS ({n} encryptions x {d + 12} edges x 5 registers "
+          f"match the Python model)\n", flush=True)
+    return True
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--count", type=int, default=10_000, help="random blocks")
@@ -127,14 +174,21 @@ def main() -> int:
         if code == 0:
             print("PROBLEM: the injected fault was NOT detected")
             return 1
-        print("OK: the injected fault was detected (non-zero exit, as expected)")
+        code_v1, _ = elab_run(ghdl, "tb_aes_v1_random",
+                              {"VECTOR_FILE": "random_vectors.txt", "MAX_DUMMY": "3",
+                               "INJECT_FAULT": "true"})
+        if code_v1 == 0:
+            print("PROBLEM: the injected V1 latency fault was NOT detected")
+            return 1
+        print("OK: both injected faults were detected (non-zero exits, as expected)")
         return 0
 
     benches = [
         ("tb_aes_pkg", {"SBOX_FILE": "sbox.txt"}),
         ("tb_aes_kat", {}),
         ("tb_aes_random", {"VECTOR_FILE": "random_vectors.txt"}),
-    ]
+    ] + [("tb_aes_v1_random", {"VECTOR_FILE": "random_vectors.txt", "MAX_DUMMY": str(d)})
+         for d in V1_DUMMY_VALUES]
     failures = []
     for top, generics in benches:
         code, seconds = elab_run(ghdl, top, generics)
@@ -143,11 +197,13 @@ def main() -> int:
             failures.append(top)
     if not check_register_dump(ghdl):
         failures.append("tb_trace_dump")
+    if not check_dump_v1(ghdl):
+        failures.append("tb_trace_dump_v1")
 
     if failures:
         print("FAILED testbenches: " + ", ".join(failures))
         return 1
-    print(f"all {len(benches) + 1} testbenches passed")
+    print(f"all {len(benches) + 2} testbench runs passed")
     return 0
 
 
