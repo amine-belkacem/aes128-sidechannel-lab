@@ -136,6 +136,38 @@ def next_round_key(round_key: Sequence[int], round_index: int) -> List[int]:
     return out
 
 
+def previous_round_key(round_key: Sequence[int], round_index: int) -> List[int]:
+    """Inverse of `next_round_key`: round key `round_index - 1` from round key `round_index`.
+
+    Forward: w'0 = w0 ^ t(w3), w'1 = w1 ^ w'0, w'2 = w2 ^ w'1, w'3 = w3 ^ w'2,
+    with t = SubWord(RotWord(.)) ^ Rcon. Going back, w3 = w'3 ^ w'2, w2 = w'2 ^ w'1,
+    w1 = w'1 ^ w'0, and only then w0 = w'0 ^ t(w3), since t needs the old w3.
+    """
+    if not 1 <= round_index <= NUM_ROUNDS:
+        raise ValueError(f"round_index must be in 1..{NUM_ROUNDS}, got {round_index}")
+    new = [list(round_key[4 * i: 4 * i + 4]) for i in range(4)]
+    old = [None, None, None, None]
+    for word in (3, 2, 1):
+        old[word] = [a ^ b for a, b in zip(new[word], new[word - 1])]
+    w3 = old[3]
+    temp = [SBOX[w3[1]] ^ RCON[round_index - 1], SBOX[w3[2]], SBOX[w3[3]], SBOX[w3[0]]]
+    old[0] = [a ^ b for a, b in zip(new[0], temp)]
+    return [b for word in old for b in word]
+
+
+def master_key_from_last_round_key(round_key_10: Sequence[int]) -> List[int]:
+    """Walk the key schedule backwards from round key 10 to the cipher key.
+
+    This is why attacking the last round is enough: AES-128's key schedule is
+    invertible, so 16 recovered bytes of round key 10 give the master key.
+    """
+    _check_block(round_key_10, "round key 10")
+    key = list(round_key_10)
+    for r in range(NUM_ROUNDS, 0, -1):
+        key = previous_round_key(key, r)
+    return key
+
+
 def expand_key(key: Sequence[int]) -> List[List[int]]:
     """Return the 11 round keys, round key 0 being the cipher key itself."""
     _check_block(key, "key")

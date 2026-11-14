@@ -1,0 +1,31 @@
+{
+  "sigma=0": {
+    "traces": 20000,
+    "recovered_round_key_10": "d014f9a8c9ee2589e13f0cc8b6630ca6",
+    "recovered_master_key": "2b7e151628aed2a6abf7158809cf4f3c",
+    "key_recovered": true,
+    "correct_k10_bytes": 16,
+    "mean_rho_correct_last_edge": 0.2507,
+    "rho_theory": 0.25,
+    "traces_needed_theory_per_byte": 427,
+    "first_checkpoint_all_16_bytes_ranked_first_this_run": 542
+  },
+  "sigma=8": {
+    "traces": 20000,
+    "recovered_round_key_10": "d014f9a8c9ee2589e13f0cc8b6630ca6",
+    "recovered_master_key": "2b7e151628aed2a6abf7158809cf4f3c",
+    "key_recovered": true,
+    "correct_k10_bytes": 16,
+    "mean_rho_correct_last_edge": 0.1459,
+    "rho_theory": 0.1443,
+    "traces_needed_theory_per_byte": 1312,
+    "first_checkpoint_all_16_bytes_ranked_first_this_run": 1336
+  },
+  "setup": {
+    "secret_key": "2b7e151628aed2a6abf7158809cf4f3c",
+    "plaintext_seed": 2026,
+    "noise_seed": 7,
+    "ghdl_dump_seconds": 15.5,
+    "note": "first_checkpoint_* is a single run, not a success rate (that is milestone 3)"
+  }
+}

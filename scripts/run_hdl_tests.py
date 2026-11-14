@@ -32,7 +32,10 @@ SOURCES = [
     "tb/tb_aes_pkg.vhd",
     "tb/tb_aes_kat.vhd",
     "tb/tb_aes_random.vhd",
+    "tb/tb_trace_dump.vhd",
 ]
+DUMP_CHECK_TRACES = 200   # register dump compared to the Python model in CI
+DUMP_CHECK_KEY = bytes.fromhex("2b7e151628aed2a6abf7158809cf4f3c")
 
 GHDL_FLAGS = ["--std=08", "-frelaxed", f"--workdir={BUILD}"]
 
@@ -64,6 +67,46 @@ def elab_run(ghdl: str, top: str, generics: dict[str, str]) -> tuple[int, float]
     code = run([ghdl, "--elab-run", *GHDL_FLAGS, top, *gen_args,
                 "--ieee-asserts=disable-at-0"], BUILD)
     return code, time.perf_counter() - start
+
+
+def record_register_dump(ghdl: str, key: bytes, plaintexts, out_dir: Path) -> Path:
+    """Run tb_trace_dump on `plaintexts` and return the path of the dump file.
+
+    The sources must already be analyzed (see analyze()).
+    """
+    sys.path.insert(0, str(ROOT))
+    from sca.leakage import write_trace_inputs
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    inputs = out_dir / "trace_inputs.txt"
+    dump = out_dir / "trace_dump.txt"
+    write_trace_inputs(inputs, key, plaintexts)
+    code, seconds = elab_run(ghdl, "tb_trace_dump",
+                             {"INPUT_FILE": str(inputs), "DUMP_FILE": str(dump)})
+    if code != 0:
+        sys.exit("tb_trace_dump failed")
+    print(f"--> tb_trace_dump: {len(plaintexts)} encryptions in {seconds:.1f} s", flush=True)
+    return dump
+
+
+def check_register_dump(ghdl: str) -> bool:
+    """Every value the hardware register held must match the Python model."""
+    import numpy as np
+    sys.path.insert(0, str(ROOT))
+    from sca.leakage import read_register_dump, verify_against_model
+
+    rng = np.random.default_rng(2026)
+    pts = rng.integers(0, 256, size=(DUMP_CHECK_TRACES, 16), dtype=np.uint8)
+    dump_path = record_register_dump(ghdl, DUMP_CHECK_KEY, pts, BUILD / "dump_check")
+    try:
+        dump = read_register_dump(dump_path)
+        verify_against_model(dump, DUMP_CHECK_KEY)
+    except (AssertionError, ValueError) as err:
+        print(f"--> register dump check: FAIL\n{err}")
+        return False
+    print(f"--> register dump check: PASS ({DUMP_CHECK_TRACES} encryptions x 12 register "
+          f"values match the Python model)\n", flush=True)
+    return True
 
 
 def main() -> int:
@@ -98,11 +141,13 @@ def main() -> int:
         print(f"--> {top}: {'PASS' if code == 0 else 'FAIL'} ({seconds:.1f} s)\n", flush=True)
         if code != 0:
             failures.append(top)
+    if not check_register_dump(ghdl):
+        failures.append("tb_trace_dump")
 
     if failures:
         print("FAILED testbenches: " + ", ".join(failures))
         return 1
-    print(f"all {len(benches)} testbenches passed")
+    print(f"all {len(benches) + 1} testbenches passed")
     return 0
 
 

@@ -90,6 +90,20 @@ def test_key_expansion_fips197_a1():
     check(aes.to_hex(round_keys[10]), "d014f9a8c9ee2589e13f0cc8b6630ca6", "round key 10")
 
 
+def test_master_key_from_round_key_10_fips197_a1():
+    # FIPS-197 A.1 again, read backwards: w[40..43] must lead back to the cipher key
+    key = aes.master_key_from_last_round_key(aes.from_hex("d014f9a8c9ee2589e13f0cc8b6630ca6"))
+    check(aes.to_hex(key), "2b7e151628aed2a6abf7158809cf4f3c", "master key")
+
+
+def test_key_schedule_inversion_roundtrip():
+    rng = random.Random(11)
+    for _ in range(200):
+        key = [rng.getrandbits(8) for _ in range(16)]
+        k10 = aes.expand_key(key)[10]
+        check(aes.master_key_from_last_round_key(k10), key, f"roundtrip {bytes(key).hex()}")
+
+
 def test_next_round_key_rejects_bad_index():
     with pytest.raises(ValueError):
         aes.next_round_key([0] * 16, 0)
