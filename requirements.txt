@@ -4,3 +4,5 @@ matplotlib>=3.8
 # reference AES used to generate independent test vectors (Apache-2.0 / BSD)
 cryptography>=42
 pytest>=8
+# MAT-file reader for the REASSURE real traces (BSD)
+scipy>=1.11

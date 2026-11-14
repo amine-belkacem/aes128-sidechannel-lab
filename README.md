@@ -11,11 +11,11 @@ The question I want to answer with my own numbers: **does a countermeasure
 that looks secure with a register-level leakage model still hold once the
 glitches of the real netlist are taken into account?**
 
-> **Status: milestone 3 of 9.** The unprotected core is verified and
+> **Status: milestone 4 of 9.** The unprotected core is verified and
 > synthesized, a CPA on traces simulated from it recovers the full 128-bit
-> key, and the attack is now measured properly: success rate over 100
-> experiments, traces needed against noise, and a TVLA leakage test. No
-> countermeasure yet.
+> key, the attack is measured properly (success rate, traces needed against
+> noise, TVLA), and the same tooling now breaks a real FPGA implementation
+> from a public set of oscilloscope traces. No countermeasure yet.
 
 ![Correlation of the 256 guesses for one key byte](figures/m2_correlation_vs_guess.png)
 
@@ -26,8 +26,8 @@ glitches of the real netlist are taken into account?**
 | M1 | AES-128 core (V0), NIST-verified, CI, Quartus area/Fmax | done |
 | M2 | Hamming-distance traces from simulation, CPA recovers the key | done |
 | M3 | Success rate, guessing entropy, traces needed vs SNR, TVLA | done |
-| M4 | Same attack on a public set of real FPGA traces | next |
-| M5 | V1: random dummy rounds (hiding) | |
+| M4 | Same attack on a public set of real FPGA traces | done |
+| M5 | V1: random dummy rounds (hiding) | next |
 | M6 | Glitch-aware traces from the post-fit Quartus netlist | |
 | M7 | V2: naive Boolean masking, register model vs glitch model | |
 | M8 | V3: Domain-Oriented Masking, second-order attack | |
@@ -72,6 +72,8 @@ contains the resulting ROM logic.
 | `tb_trace_dump` + model check | 200 encryptions, each of the 12 recorded register values compared to the Python model | 2 400 values match |
 | `tests/test_leakage.py`, `tests/test_cpa.py` (13 tests) | Hamming distances worked out by hand, ShiftRows byte mapping, prediction of the true key = real flips, running correlation = `numpy.corrcoef`, key recovered from synthetic traces, **no** key from pure-noise traces | pass |
 | `tests/test_metrics.py` (10 tests) | Welch t worked out by hand, TVLA silent on pure noise and alert on a 0.1σ shift, order 2 sees a variance change that order 1 misses, SR/GE/N90 on hand-made rank tables, repeated experiments reproducible and correct | pass |
+| `tests/test_real_traces.py` (7 tests) | REASSURE loader on small synthetic .mat files, a single corrupted ciphertext rejected with its row, first-round models worked out by hand, key recovery from first-round round key | pass |
+| `tests/test_pairwise.py` (5 tests) | two-byte prediction by hand (SBOX(00) ⊕ SBOX(01) = 1f, HW 5), running correlation = `numpy.corrcoef`, greedy pair selection by hand, all 8 pairs recovered from synthetic traces at 600 traces and **not** at 20 | pass |
 | fault injection | `tb_aes_kat` with one expected bit flipped **must fail** | fails as expected |
 
 Every testbench prints `ECHEC <check>: obtenu <value>, attendu <value>` on a
@@ -249,6 +251,102 @@ I split the random group in two at random: that test must stay below 4.5.
   checked it from the register values before writing it down. TVLA can miss
   a leak; it cannot invent one.
 
+## Real traces (milestone 4)
+
+Simulated traces only prove that my tools agree with my own model. To check
+them against a real device without buying a board, I used a public data set:
+the REASSURE *AES-128 32-bit FPGA* traces (UCLouvain, Zenodo,
+[doi:10.5281/zenodo.2541682](https://doi.org/10.5281/zenodo.2541682),
+CC BY 4.0). It is a Sakura-G board with a Spartan-6, an iterative AES-128
+with a **32-bit datapath** (4 S-boxes, 8 clock cycles per round), measured
+at 125 MS/s with the clock at 4 MHz: 100 000 traces of 2 500 samples, one
+fixed key, random plaintexts.
+
+The traces are **not** in this repository. `scripts/m4_real_traces.py`
+downloads the five files (116 MB) from Zenodo and checks their MD5.
+
+### Two surprises in the data set
+
+- The files are MATLAB 5 MAT-files, not HDF5 as the notice says, so
+  `scipy.io.loadmat` reads them and `h5py` does not.
+- The key printed in the notice ends in `…0f a0`; the key stored in the
+  files ends in `…0e 0f 10`. The stored key reproduces all 20 000
+  ciphertexts of a file, the printed one none. My loader re-encrypts every
+  plaintext and refuses a file if a single ciphertext does not match: an
+  attack on mislabelled data would give meaningless numbers.
+
+### Method: choose on one file, attack on the others
+
+To avoid tuning the attack on the data it is scored on, I split the set:
+**file 0 (20 000 traces) is only used to choose** the leakage model, the
+byte pairs and the sample windows, with the known key. **Files 1 to 4
+(80 000 traces) are only used to attack**, with everything frozen.
+
+### The single-byte models fail, and why
+
+The register model of M2 does not apply here: this core does not update a
+128-bit register once per round. I tried five single-byte models on file 0
+(last round and first round, Hamming weight and Hamming distance). The best
+one, HW(SBOX(P ⊕ K)) on the first round, ranks only **5 of 16 bytes first
+on file 0, and 4 of 16 on all 80 000 attack traces**. Two reasons, both
+visible in the middle panel below:
+
+- the correlations are tiny (|ρ| ≈ 0.05 at best), and
+- strong spurious peaks appear when the plaintext is loaded (around sample
+  100): there the trace depends on HW(P), which is correlated with the
+  prediction of *every* key guess, so wrong guesses can win.
+
+### Two-byte model
+
+In a 32-bit datapath, each 8-bit lane of the state register receives four
+S-box outputs one after the other, in ShiftRows order. What dissipates is
+the flip **from one S-box output to the next in the same lane**, and that
+flip depends on two key bytes:
+
+    h(Ka, Kb) = HW( SBOX(P[a] ⊕ Ka) ⊕ SBOX(P[b] ⊕ Kb) )
+
+The attack then guesses the pair: 65 536 hypotheses instead of 256, with a
+correlation 5 to 10 times higher. I computed this model for all 120 byte
+pairs on file 0 (with the known key) and kept 8 disjoint pairs, strongest
+first. The map shows the structure of the core without any knowledge of its
+source: the 8 pairs are exactly consecutive bytes of the four lanes
+`[0, 4, 8, 12]`, `[5, 9, 13, 1]`, `[10, 14, 2, 6]`, `[15, 3, 7, 11]`, and
+their peaks sit in two clock cycles of the first round (around samples 326
+and 388).
+
+| | |
+|---|---|
+| ![](figures/m4_leakage_location.png) | ![](figures/m4_pair_map.png) |
+| Top: mean trace, 10 rounds visible. Middle: best single-byte model, weak, with the plaintext-loading artefact near sample 100. Bottom: the 8 chosen pairs, \|ρ\| up to 0.53, and the attack windows (31 samples each). | \|ρ\| of the two-byte model for every pair of key bytes on file 0. Violet: the 8 pairs kept by the greedy selection. |
+
+### Results (files 1 to 4)
+
+100 experiments, each on 1 500 traces drawn at random from the 80 000
+attack traces, success rate and guessing entropy at 60 trace counts, N90
+with a bootstrap 95 % confidence interval (same code as M3).
+
+| Quantity | Value |
+|---|---|
+| Single-byte baseline, all 80 000 traces | 4/16 bytes right |
+| Two-byte CPA, N90 for the **full 128-bit key** [95 % CI] | **373 traces** [373, 432] |
+| Two-byte CPA, N90 per pair [95 % CI] | 278 traces [259, 299] |
+| N90 of each pair | 92 to 347 traces |
+| Success rate at 1 500 traces | 100/100 experiments |
+| Measured N90 / Mangard estimate from ρ on file 0 | median 1.16 (1.09 to 1.23) |
+| One plain attack on the first 1 500 attack traces | key `ca08…0e0f10` recovered, correct |
+
+![Two-byte CPA on the real traces](figures/m4_attack_real_traces.png)
+
+- **The full key falls with about 400 real traces**, where the single-byte
+  attack does not get it with 80 000.
+- **The formula of Mangard, fed with ρ measured on file 0, predicts the
+  traces needed on the other four files within 9 to 23 %**, always slightly
+  optimistic. In M3, on simulated traces, it was within 3 to 6 %. The
+  formula ignores the 65 535 wrong hypotheses that compete with the right
+  one; with 65 536 instead of 256 the competition is harder, which fits a
+  measured value a little above the estimate.
+- Pair (2, 6) is the weakest point of this implementation: 92 traces.
+
 ## Run it yourself
 
 ```bash
@@ -259,6 +357,7 @@ python scripts/run_hdl_tests.py --inject-fault   # must report a detected fault
 python syn/run_synthesis.py              # Quartus, 5 seeds (needs Quartus Lite)
 python scripts/m2_first_attack.py        # GHDL traces + CPA + figures (needs GHDL)
 python scripts/m3_attack_metrics.py      # SR, GE, N90 vs noise, TVLA (~15 min)
+python scripts/m4_real_traces.py         # downloads 116 MB from Zenodo, ~70 min the first time
 ```
 
 GHDL is found on `PATH` or through the `GHDL` environment variable, Quartus
@@ -270,7 +369,8 @@ through `QUARTUS_ROOTDIR`.
 rtl/       VHDL: aes_pkg.vhd (round functions, S-box), aes128_core.vhd (V0)
 tb/        self-checking testbenches, register dump for the traces
 sca/       Python: reference model (aes_ref), leakage model (leakage), CPA (cpa),
-           metrics (SR, GE, N90, TVLA), repeated experiments (evaluation)
+           metrics (SR, GE, N90, TVLA), repeated experiments (evaluation),
+           REASSURE loader (reassure), two-byte CPA (pairwise)
 tests/     pytest
 scripts/   vector generation, testbench runner, experiments
 syn/       Quartus scripts and timing constraints
@@ -288,7 +388,9 @@ figures/   figures, produced by the scripts
 - F.-X. Standaert, T. Malkin, M. Yung, *A Unified Framework for the Analysis of Side-Channel Key Recovery Attacks*, EUROCRYPT 2009.
 - G. Goodwill, B. Jun, J. Jaffe, P. Rohatgi, *A testing methodology for side-channel resistance validation*, NIST NIAT 2011.
 - T. Schneider, A. Moradi, *Leakage Assessment Methodology*, CHES 2015.
+- D. Bellizia, *REASSURE (H2020 731591) AES-128 32-bit FPGA dataset*, UCLouvain, Zenodo, doi:10.5281/zenodo.2541682, CC BY 4.0.
 
 ## License
 
 MIT, see [LICENSE](LICENSE). Test vectors come from public NIST documents.
+The REASSURE traces are CC BY 4.0 and are downloaded, not redistributed.

@@ -1,0 +1,250 @@
+{
+  "dataset": "REASSURE AES-128 32bit FPGA, doi:10.5281/zenodo.2541682, CC BY 4.0",
+  "key_in_files": "ca08070605040302010a0b0c0d0e0f10",
+  "selection_file0": {
+    "single_byte_models": {
+      "last round, HD(S9[p], C[p])": {
+        "bytes_ranked_first": 0,
+        "ranks": [
+          48,
+          140,
+          149,
+          216,
+          64,
+          22,
+          53,
+          71,
+          111,
+          165,
+          69,
+          191,
+          112,
+          38,
+          81,
+          213
+        ],
+        "mean_peak_rho": 0.0249
+      },
+      "last round, HW(S9[p])": {
+        "bytes_ranked_first": 1,
+        "ranks": [
+          44,
+          25,
+          11,
+          6,
+          6,
+          135,
+          43,
+          51,
+          235,
+          0,
+          28,
+          215,
+          10,
+          47,
+          7,
+          169
+        ],
+        "mean_peak_rho": 0.039
+      },
+      "last round, HD(S9[p], C[j])": {
+        "bytes_ranked_first": 0,
+        "ranks": [
+          48,
+          86,
+          56,
+          113,
+          64,
+          233,
+          215,
+          68,
+          111,
+          209,
+          255,
+          37,
+          112,
+          109,
+          211,
+          119
+        ],
+        "mean_peak_rho": 0.0264
+      },
+      "first round, HW(SBOX(P ^ K))": {
+        "bytes_ranked_first": 5,
+        "ranks": [
+          33,
+          0,
+          0,
+          0,
+          74,
+          108,
+          0,
+          3,
+          21,
+          10,
+          49,
+          3,
+          6,
+          0,
+          72,
+          17
+        ],
+        "mean_peak_rho": 0.0557
+      },
+      "first round, HD(P ^ K, SBOX(P ^ K))": {
+        "bytes_ranked_first": 0,
+        "ranks": [
+          43,
+          124,
+          251,
+          3,
+          233,
+          99,
+          22,
+          54,
+          77,
+          22,
+          251,
+          25,
+          130,
+          77,
+          26,
+          255
+        ],
+        "mean_peak_rho": 0.0319
+      }
+    },
+    "best_single_byte_model": "first round, HW(SBOX(P ^ K))",
+    "single_byte_window": [
+      68,
+      588
+    ],
+    "pairs": [
+      [
+        2,
+        6
+      ],
+      [
+        10,
+        14
+      ],
+      [
+        5,
+        9
+      ],
+      [
+        1,
+        13
+      ],
+      [
+        3,
+        15
+      ],
+      [
+        0,
+        4
+      ],
+      [
+        7,
+        11
+      ],
+      [
+        8,
+        12
+      ]
+    ],
+    "pair_rho": [
+      0.533,
+      0.393,
+      0.37,
+      0.363,
+      0.348,
+      0.319,
+      0.307,
+      0.305
+    ],
+    "pair_windows": [
+      [
+        368,
+        398
+      ],
+      [
+        311,
+        341
+      ],
+      [
+        306,
+        336
+      ],
+      [
+        368,
+        398
+      ],
+      [
+        309,
+        339
+      ],
+      [
+        311,
+        341
+      ],
+      [
+        369,
+        399
+      ],
+      [
+        373,
+        403
+      ]
+    ],
+    "pair_mangard_traces": [
+      81,
+      164,
+      187,
+      194,
+      213,
+      255,
+      277,
+      281
+    ]
+  },
+  "attack_files_1_to_4": {
+    "traces": 80000,
+    "baseline_single_byte_all_traces_bytes_right": 4,
+    "pair_attack": {
+      "experiments": 100,
+      "traces_per_experiment": 1500,
+      "n90_full_key": 373,
+      "n90_full_key_ci95": [
+        373,
+        432
+      ],
+      "n90_per_pair": 278,
+      "n90_per_pair_ci95": [
+        259,
+        299
+      ],
+      "final_success_rate_full_key": 1.0,
+      "n90_each_pair": [
+        92,
+        179,
+        223,
+        223,
+        240,
+        299,
+        322,
+        347
+      ],
+      "ratio_measured_over_mangard": {
+        "median": 1.16,
+        "min": 1.09,
+        "max": 1.23
+      },
+      "seconds": 3844.6
+    },
+    "plain_attack_first_traces": 1500,
+    "plain_attack_recovered_key": "ca08070605040302010a0b0c0d0e0f10",
+    "plain_attack_key_correct": true
+  },
+  "note": "experiments draw from the attack traces without replacement inside one experiment; with 1500 traces each out of 80000, two experiments share 1.9 % of their traces on average"
+}

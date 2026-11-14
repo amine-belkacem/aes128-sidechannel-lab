@@ -52,6 +52,71 @@ def last_round_hypotheses(ciphertexts: np.ndarray, byte_index: int) -> np.ndarra
     return HW8[INV_SBOX[c_j ^ guesses] ^ c_p]
 
 
+SBOX = np.array(aes_ref.SBOX, dtype=np.uint8)
+
+
+# --------------------------------------------------------------------------
+# Leakage models. Each one maps (inputs, byte index) to (N, 256) predictions.
+# "inputs" are the ciphertexts for last-round models and the plaintexts for
+# first-round models. The `round_key` attribute says which round key the
+# 256 guesses are bytes of (10 = last round key, 0 = cipher key).
+# --------------------------------------------------------------------------
+def _guesses() -> np.ndarray:
+    return np.arange(NUM_GUESSES, dtype=np.uint8)[None, :]
+
+
+def hyp_last_round_hd(ciphertexts: np.ndarray, j: int) -> np.ndarray:
+    """HD of register byte p from S9 to C (the V0 model, 128-bit register)."""
+    return last_round_hypotheses(ciphertexts, j)
+
+
+def hyp_last_round_sbox_in_hw(ciphertexts: np.ndarray, j: int) -> np.ndarray:
+    """HW of the last-round S-box input S9[p] = INV_SBOX(C[j] ^ k)."""
+    return HW8[INV_SBOX[ciphertexts[:, j][:, None] ^ _guesses()]]
+
+
+def hyp_last_round_hd_same_byte(ciphertexts: np.ndarray, j: int) -> np.ndarray:
+    """HD between S9[p] and C[j], i.e. a register indexed after ShiftRows."""
+    c_j = ciphertexts[:, j][:, None]
+    return HW8[INV_SBOX[c_j ^ _guesses()] ^ c_j]
+
+
+def hyp_first_round_sbox_out_hw(plaintexts: np.ndarray, j: int) -> np.ndarray:
+    """HW of the first-round S-box output SBOX(P[j] ^ k)."""
+    return HW8[SBOX[plaintexts[:, j][:, None] ^ _guesses()]]
+
+
+def hyp_first_round_hd(plaintexts: np.ndarray, j: int) -> np.ndarray:
+    """HD between the first-round S-box input P[j] ^ k and its output."""
+    x = plaintexts[:, j][:, None] ^ _guesses()
+    return HW8[x ^ SBOX[x]]
+
+
+hyp_last_round_hd.round_key = 10
+hyp_last_round_sbox_in_hw.round_key = 10
+hyp_last_round_hd_same_byte.round_key = 10
+hyp_first_round_sbox_out_hw.round_key = 0
+hyp_first_round_hd.round_key = 0
+
+LEAKAGE_MODELS = {
+    "last round, HD(S9[p], C[p])": hyp_last_round_hd,
+    "last round, HW(S9[p])": hyp_last_round_sbox_in_hw,
+    "last round, HD(S9[p], C[j])": hyp_last_round_hd_same_byte,
+    "first round, HW(SBOX(P ^ K))": hyp_first_round_sbox_out_hw,
+    "first round, HD(P ^ K, SBOX(P ^ K))": hyp_first_round_hd,
+}
+
+
+def master_key_from_guess(round_key_bytes, round_key_index: int) -> list:
+    """Recovered round-key bytes -> cipher key (inverts the schedule if needed)."""
+    key = [int(b) for b in round_key_bytes]
+    if round_key_index == 0:
+        return key
+    if round_key_index == 10:
+        return aes_ref.master_key_from_last_round_key(key)
+    raise ValueError("only round keys 0 and 10 are supported")
+
+
 class CpaAccumulator:
     """Pearson correlation between 256 predictions and S trace samples,
     computed from running sums (one pass over the traces)."""

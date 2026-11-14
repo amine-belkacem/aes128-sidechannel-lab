@@ -27,10 +27,14 @@ def experiment_rng(seed: int, sigma_index: int, experiment: int) -> np.random.Ge
 def run_cpa_experiments(clean_traces: np.ndarray, ciphertexts: np.ndarray, k10: Sequence[int],
                         sigma: float, n_experiments: int, checkpoints: Sequence[int],
                         seed: int, sigma_index: int = 0,
-                        samples: Sequence[int] | None = None) -> np.ndarray:
+                        samples: Sequence[int] | None = None,
+                        hypothesis_fn=cpa.last_round_hypotheses) -> np.ndarray:
     """Return ranks of shape (n_experiments, len(checkpoints), 16), dtype int16.
 
-    clean_traces: (P, S) noise-free traces of the pool; ciphertexts: (P, 16).
+    clean_traces: (P, S) traces of the pool (noise-free for simulation, or
+    real measurements with sigma = 0); ciphertexts: (P, 16) inputs of the
+    leakage model (plaintexts for a first-round model); k10: the correct
+    bytes of the round key the model targets.
     samples: trace samples given to the attack (default: all of them).
     """
     checkpoints = np.asarray(checkpoints, dtype=int)
@@ -44,12 +48,12 @@ def run_cpa_experiments(clean_traces: np.ndarray, ciphertexts: np.ndarray, k10: 
 
     ranks = np.zeros((n_experiments, len(checkpoints), 16), dtype=np.int16)
     for j in range(16):
-        hyp_pool = cpa.last_round_hypotheses(ciphertexts, j)
+        hyp_pool = hypothesis_fn(ciphertexts, j)
         for e in range(n_experiments):
             rng = experiment_rng(seed, sigma_index, e)
             idx = rng.choice(n_pool, size=n_max, replace=False)
             noise = rng.normal(0.0, sigma, size=(n_max, n_samples)) if sigma > 0 else 0.0
-            traces = clean_traces[idx] + noise
+            traces = clean_traces[idx] + noise if sigma > 0 else clean_traces[idx]
             hyp = hyp_pool[idx]
             acc = cpa.CpaAccumulator(n_samples)
             done = 0
