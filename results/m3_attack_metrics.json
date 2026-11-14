@@ -1,0 +1,177 @@
+{
+  "pool_traces": 250000,
+  "experiments": 100,
+  "measured_variance_last_edge_noise_free": 31.659,
+  "levels": {
+    "0": {
+      "sigma": 0,
+      "total_variance": 32.0,
+      "rho_theory": 0.25,
+      "traces_per_experiment": 2136,
+      "n90_full_key": 632,
+      "n90_full_key_ci95": [
+        577,
+        632
+      ],
+      "n90_per_byte": 402,
+      "n90_per_byte_ci95": [
+        385,
+        421
+      ],
+      "mangard_traces_per_byte": 427,
+      "ratio_n90_full_over_mangard": 1.48,
+      "ratio_n90_byte_over_mangard": 0.94,
+      "final_success_rate_full_key": 1.0,
+      "seconds": 30.5
+    },
+    "2": {
+      "sigma": 2,
+      "total_variance": 36.0,
+      "rho_theory": 0.2357,
+      "traces_per_experiment": 2412,
+      "n90_full_key": 727,
+      "n90_full_key_ci95": [
+        663,
+        761
+      ],
+      "n90_per_byte": 458,
+      "n90_per_byte_ci95": [
+        438,
+        480
+      ],
+      "mangard_traces_per_byte": 482,
+      "ratio_n90_full_over_mangard": 1.51,
+      "ratio_n90_byte_over_mangard": 0.95,
+      "final_success_rate_full_key": 1.0,
+      "seconds": 32.5
+    },
+    "4": {
+      "sigma": 4,
+      "total_variance": 48.0,
+      "rho_theory": 0.2041,
+      "traces_per_experiment": 3242,
+      "n90_full_key": 1010,
+      "n90_full_key_ci95": [
+        962,
+        1010
+      ],
+      "n90_per_byte": 621,
+      "n90_per_byte_ci95": [
+        592,
+        652
+      ],
+      "mangard_traces_per_byte": 648,
+      "ratio_n90_full_over_mangard": 1.56,
+      "ratio_n90_byte_over_mangard": 0.96,
+      "final_success_rate_full_key": 1.0,
+      "seconds": 35.8
+    },
+    "8": {
+      "sigma": 8,
+      "total_variance": 96.0,
+      "rho_theory": 0.1443,
+      "traces_per_experiment": 6562,
+      "n90_full_key": 1873,
+      "n90_full_key_ci95": [
+        1773,
+        1978
+      ],
+      "n90_per_byte": 1278,
+      "n90_per_byte_ci95": [
+        1211,
+        1278
+      ],
+      "mangard_traces_per_byte": 1312,
+      "ratio_n90_full_over_mangard": 1.43,
+      "ratio_n90_byte_over_mangard": 0.97,
+      "final_success_rate_full_key": 1.0,
+      "seconds": 53.5
+    },
+    "16": {
+      "sigma": 16,
+      "total_variance": 288.0,
+      "rho_theory": 0.0833,
+      "traces_per_experiment": 19840,
+      "n90_full_key": 5537,
+      "n90_full_key_ci95": [
+        5537,
+        5902
+      ],
+      "n90_per_byte": 3776,
+      "n90_per_byte_ci95": [
+        3542,
+        3776
+      ],
+      "mangard_traces_per_byte": 3968,
+      "ratio_n90_full_over_mangard": 1.4,
+      "ratio_n90_byte_over_mangard": 0.95,
+      "final_success_rate_full_key": 1.0,
+      "seconds": 112.5
+    },
+    "32": {
+      "sigma": 32,
+      "total_variance": 1056.0,
+      "rho_theory": 0.0435,
+      "traces_per_experiment": 72951,
+      "n90_full_key": 22061,
+      "n90_full_key_ci95": [
+        20472,
+        23773
+      ],
+      "n90_per_byte": 14088,
+      "n90_per_byte_ci95": [
+        13073,
+        14088
+      ],
+      "mangard_traces_per_byte": 14590,
+      "ratio_n90_full_over_mangard": 1.51,
+      "ratio_n90_byte_over_mangard": 0.97,
+      "final_success_rate_full_key": 1.0,
+      "seconds": 362.2
+    }
+  },
+  "pool_simulation_seconds": 192.2,
+  "tvla": {
+    "traces": 40000,
+    "sigma": 8.0,
+    "fixed_plaintext": "00112233445566778899aabbccddeeff",
+    "fixed_group_size": 20019,
+    "t_fixed_vs_random_per_edge": [
+      39.3,
+      -34.2,
+      22.5,
+      45.6,
+      -0.8,
+      66.0,
+      23.0,
+      54.8,
+      -12.3,
+      56.6,
+      -132.8
+    ],
+    "t_control_per_edge": [
+      -1.92,
+      0.44,
+      0.83,
+      0.03,
+      0.89,
+      0.15,
+      1.14,
+      -0.51,
+      0.19,
+      0.87,
+      0.69
+    ],
+    "max_abs_t_control": 1.92,
+    "first_checkpoint_above_4_5": 43,
+    "verdict": "leaks"
+  },
+  "setup": {
+    "secret_key": "2b7e151628aed2a6abf7158809cf4f3c",
+    "pool_seed": 3001,
+    "experiment_seed": 3002,
+    "tvla_seed": 3003,
+    "budget": "5 x Mangard per-byte estimate, at least 1000",
+    "note": "experiments draw from one pool without replacement inside an experiment; two experiments can share plaintexts, but their noise is independent"
+  }
+}
