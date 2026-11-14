@@ -1,0 +1,43 @@
+# compile_core.tcl -- create and compile one Quartus project for a core.
+#
+#   quartus_sh -t compile_core.tcl <top_entity> <seed> <rtl_dir> <sdc_file>
+#
+# Target: Cyclone IV E EP4CE115F29C7 (the DE2-115 device), Quartus Prime Lite.
+# Every data port is a virtual pin, so the numbers describe the core alone
+# and not the I/O placement. Called by syn/run_synthesis.py, once per seed.
+
+package require ::quartus::project
+package require ::quartus::flow
+
+if {[llength $argv] != 4} {
+    puts "usage: quartus_sh -t compile_core.tcl <top> <seed> <rtl_dir> <sdc_file>"
+    exit 2
+}
+lassign $argv top seed rtl_dir sdc_file
+
+project_new $top -overwrite
+
+set_global_assignment -name FAMILY "Cyclone IV E"
+set_global_assignment -name DEVICE EP4CE115F29C7
+set_global_assignment -name TOP_LEVEL_ENTITY $top
+set_global_assignment -name VHDL_INPUT_VERSION VHDL_2008
+set_global_assignment -name SEED $seed
+set_global_assignment -name SDC_FILE $sdc_file
+set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
+
+# package first, then the cores
+set_global_assignment -name VHDL_FILE [file join $rtl_dir aes_pkg.vhd]
+set_global_assignment -name VHDL_FILE [file join $rtl_dir ${top}.vhd]
+
+# all ports except the clock become virtual pins
+foreach port {rst start key[*] plaintext[*] ciphertext[*] busy done} {
+    set_instance_assignment -name VIRTUAL_PIN ON -to $port
+}
+
+if {[catch {execute_flow -compile} result]} {
+    puts "ERROR: compilation failed for $top (seed $seed): $result"
+    project_close
+    exit 1
+}
+project_close
+exit 0

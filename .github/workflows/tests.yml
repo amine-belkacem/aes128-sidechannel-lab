@@ -1,0 +1,37 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  python-model:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+      - name: Reference model tests (pytest)
+        run: python -m pytest -v
+
+  vhdl:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install GHDL and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ghdl
+          ghdl --version
+          pip install -r requirements.txt
+      - name: Self-checking testbenches (NIST vectors + 10 000 random blocks)
+        run: python scripts/run_hdl_tests.py
+      - name: The checker must catch a deliberately wrong expected value
+        run: python scripts/run_hdl_tests.py --count 10 --inject-fault
