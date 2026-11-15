@@ -11,13 +11,15 @@ The question I want to answer with my own numbers: **does a countermeasure
 that looks secure with a register-level leakage model still hold once the
 glitches of the real netlist are taken into account?**
 
-> **Status: milestone 5 of 9.** The unprotected core is verified and
+> **Status: milestone 6 of 9.** The unprotected core is verified and
 > synthesized, a CPA on traces simulated from it recovers the full 128-bit
 > key, the attack is measured properly (success rate, traces needed against
 > noise, TVLA), the same tooling breaks a real FPGA implementation from
 > public oscilloscope traces, and the first countermeasure (random dummy
 > rounds) is built, attacked and costed: 28 times more traces for an
 > unprofiled attacker at D = 15, but only 3.7 times for a profiled one.
+> Traces now also come from a gate-level timing simulation of the post-fit
+> netlist: 73 % of the LUT toggles are glitches.
 
 ![Correlation of the 256 guesses for one key byte](figures/m2_correlation_vs_guess.png)
 
@@ -30,8 +32,8 @@ glitches of the real netlist are taken into account?**
 | M3 | Success rate, guessing entropy, traces needed vs SNR, TVLA | done |
 | M4 | Same attack on a public set of real FPGA traces | done |
 | M5 | V1: random dummy rounds (hiding) | done |
-| M6 | Glitch-aware traces from the post-fit Quartus netlist | next |
-| M7 | V2: naive Boolean masking, register model vs glitch model | |
+| M6 | Glitch-aware traces from the post-fit Quartus netlist | done |
+| M7 | V2: naive Boolean masking, register model vs glitch model | next |
 | M8 | V3: Domain-Oriented Masking, second-order attack | |
 | M9 | Consolidation, v1.0 | |
 
@@ -529,6 +531,119 @@ The area is paid once (three more 128-bit registers and the multiplexers,
 core runs at 39 % of the V0 throughput, for a factor 28 against an
 unprofiled attacker and 3.7 against a profiled one.
 
+## Traces with glitches (milestone 6)
+
+Up to here every trace counted register flips only: one number per clock
+edge, as if the combinational logic switched once and cleanly. A real
+netlist does not. Between two edges each LUT output can toggle several
+times while its inputs arrive at different moments. Those glitches are what
+breaks naive masking (M7), so before building it I need traces that contain
+them.
+
+### Method
+
+1. `syn/export_netlist.tcl` compiles V0 with the same settings as the
+   synthesis runs (fitter seed 1) and has Quartus write the post-fit
+   netlist (`.vho`) and its delays (`.sdo`, slow corner 1200 mV / 85 °C).
+2. `scripts/gate_sim.py` simulates that netlist with the delays in Questa
+   (`-t 1ps`, SDF back-annotation), driven by `tb/tb_gate_traces.vhd`, a
+   20 ns clock and one block every 12 cycles. Questa dumps every net of the
+   core to a VCD file.
+3. `sca/glitch_traces.py` turns the VCD into traces: it counts the toggles
+   of each net in 1 ns bins, separately for LUT outputs and flip-flop
+   outputs (the 262 `dffeas` cells of the netlist). It also counts, per
+   clock cycle, the nets that end the cycle with a new value (an odd number
+   of toggles): that is what a glitch-free circuit would do. Total minus
+   settled is the glitch part.
+
+Each toggle weighs 1. It is a first-order power model: no load capacitance,
+no difference between a rising and a falling edge.
+
+I tried GHDL first. It compiles the Intel VITAL cell models and, once the
+extended identifiers are renamed, accepts the SDF, but it simulated fewer
+than 20 blocks in 13 minutes. Questa (the free Starter edition shipped with
+Quartus Lite) needs about 3.8 s per block. Its licence allows one session at
+a time, so the 3 000 blocks ran one after another: 3 h 10 min.
+
+### Verification
+
+- All 3 000 ciphertexts from the gate-level netlist are correct.
+- The flip-flop toggles counted in the VCD for the 128 state bits and the
+  128 key bits are **exactly** the Hamming distances of the register model
+  used since M2, on 66 000 clock edges. The register traces of M2 to M5
+  are therefore the flip-flop part of these traces.
+- `tests/test_glitch_traces.py` checks the counter on a hand-made VCD
+  (bins, LUT / flip-flop split, settled values, a glitch pulse that leaves
+  no change).
+
+### How much of the switching is glitches
+
+| Per round cycle (mean over 3 000 blocks) | Toggles |
+|---|---|
+| LUT outputs, all toggles | 8 341 |
+| LUT outputs, settled changes only | 2 274 |
+| Flip-flop outputs | 131 |
+
+**73 % of the LUT toggles are glitches**, and the combinational logic
+toggles 64 times more often than the registers. All of it happens in the
+first 10 ns after the clock edge.
+
+![Switching activity in time](figures/m6_activity.png)
+
+### Which model explains the round-10 cycle
+
+Correlation of the correct key with each leakage, mean over the 16 bytes,
+3 000 traces:
+
+| Activity in the round-10 cycle | register HD | S-box output HD | sum of both |
+|---|---|---|---|
+| Flip-flops | 0.252 | 0.010 | 0.183 |
+| LUTs, all toggles | 0.234 | 0.013 | 0.172 |
+| LUTs, settled changes only | 0.130 | 0.062 | 0.134 |
+| LUTs, glitches only | 0.231 | 0.005 | 0.165 |
+
+The register Hamming distance stays the best model even for the LUTs, and
+it explains the glitches better than the settled values (0.231 against
+0.130). That is consistent with how glitches arise: the more register bits
+flip at the edge, the more LUT inputs change, the more transient toggles
+downstream. The S-box output model only shows up on the settled values
+(0.062); in the total it is lost under the glitches.
+
+![Correlation in time](figures/m6_correlation_in_time.png)
+
+### Attacks on the glitch traces
+
+CPA with the register-HD model, 100 experiments that reshuffle the same
+3 000 traces:
+
+| Trace | ρ | N90 per byte | N90 full key (95 % CI) |
+|---|---|---|---|
+| Flip-flops, round-10 cycle | 0.252 | 313 | 539 (492 to 590) |
+| LUTs, round-10 cycle | 0.234 | 380 | 665 (606 to 730) |
+| LUTs, 20 bins of 1 ns | 0.254 | 406 | 639 |
+| All nets, round-10 cycle | 0.234 | 379 | 663 (604 to 663) |
+
+N90 lies on a grid of 60 budgets about 10 % apart, so some intervals
+collapse to a single grid point, and they are optimistic because all
+experiments reuse the same 3 000 traces.
+
+On the unprotected core the glitches do not open a new door: the full key
+falls after about 650 traces, close to the 539 of the flip-flops alone.
+The LUT activity carries the same register-HD leak, buried in 70 times more
+algorithmic variance (standard deviation 396 toggles against 6). What
+matters for the next milestones is the other observation: glitches are most
+of the switching and they follow the register transitions. A masking scheme
+proven secure on register values can leak through them.
+
+### Limits
+
+- One netlist (one fitter seed), one corner (slow, 85 °C) and a 20 ns
+  clock. Another placement changes the glitch pattern.
+- Every toggle counts 1: no capacitance per net, no rising/falling
+  difference, no supply noise. Real power is a weighted sum of these
+  counts.
+- 3 000 traces, limited by the simulation time.
+
 ## Run it yourself
 
 ```bash
@@ -542,24 +657,30 @@ python scripts/m3_attack_metrics.py      # SR, GE, N90 vs noise, TVLA (~15 min)
 python scripts/m4_real_traces.py         # downloads 116 MB from Zenodo, ~70 min the first time
 python syn/run_synthesis.py --top aes128_core_v1 --generic MAX_DUMMY=15   # also 0, 3, 7
 python scripts/m5_dummy_rounds.py        # V1: GHDL pools, attacks, TVLA (~45 min)
+python scripts/m6_glitch_traces.py       # Quartus netlist + Questa gate-level sim (~3 h 10 min)
 ```
 
 GHDL is found on `PATH` or through the `GHDL` environment variable, Quartus
-through `QUARTUS_ROOTDIR`.
+through `QUARTUS_ROOTDIR`, Questa through `QUESTA_BIN` (the `win64` folder
+of Questa Altera Starter). The gate-level run resumes from its cached
+chunks if it is interrupted. CI runs the pytest suite and the GHDL
+testbenches, not the Quartus and Questa steps.
 
 ## Repository layout
 
 ```text
 rtl/       VHDL: aes_pkg.vhd (round functions, S-box), aes128_core.vhd (V0),
            aes128_core_v1.vhd (V1, random dummy rounds)
-tb/        self-checking testbenches, register dump for the traces
+tb/        self-checking testbenches, register dump for the traces,
+           gate-level bench for the post-fit netlist (tb_gate_traces)
 sca/       Python: reference model (aes_ref), leakage model (leakage), CPA (cpa),
            metrics (SR, GE, N90, TVLA), repeated experiments (evaluation),
            REASSURE loader (reassure), two-byte CPA (pairwise),
-           dummy-round schedules and V1 register model (dummy_rounds)
+           dummy-round schedules and V1 register model (dummy_rounds),
+           VCD toggle counter for gate-level traces (glitch_traces)
 tests/     pytest
 scripts/   vector generation, testbench runner, experiments
-syn/       Quartus scripts and timing constraints
+syn/       Quartus scripts (synthesis, netlist + SDF export) and timing constraints
 results/   measured numbers (CSV, JSON), produced by the scripts
 figures/   figures, produced by the scripts
 ```

@@ -1,0 +1,164 @@
+{
+  "verification": {
+    "blocks": 3000,
+    "ciphertexts_right": 3000,
+    "register_flips_checked": 66000
+  },
+  "activity": {
+    "lut_cells": 4890,
+    "comb_toggles_per_round_cycle_mean": 8341.1,
+    "comb_settled_per_round_cycle_mean": 2274.2,
+    "glitch_share_of_comb_toggles": 0.7273,
+    "reg_toggles_per_round_cycle_mean": 130.9,
+    "comb_over_reg_toggles": 63.7,
+    "comb_per_cycle_mean": [
+      71.6,
+      8878.9,
+      8546.2,
+      8336.7,
+      8663.6,
+      8691.5,
+      8838.5,
+      8713.9,
+      8595.3,
+      8678.6,
+      7112.8,
+      7233.8
+    ],
+    "settled_per_cycle_mean": [
+      71.6,
+      2292.0,
+      2286.9,
+      2241.1,
+      2267.7,
+      2278.6,
+      2302.1,
+      2280.8,
+      2274.2,
+      2264.3,
+      2271.3,
+      2275.4
+    ],
+    "reg_per_cycle_mean": [
+      1.0,
+      132.0,
+      125.0,
+      129.0,
+      134.2,
+      130.1,
+      136.0,
+      130.2,
+      137.0,
+      127.1,
+      126.8,
+      133.5
+    ]
+  },
+  "models_cycle10": {
+    "flip-flops": {
+      "register HD": 0.252,
+      "S-box output HD": 0.0096,
+      "register + S-box output HD": 0.1827,
+      "std_of_activity": 5.7
+    },
+    "LUTs, all toggles": {
+      "register HD": 0.2336,
+      "S-box output HD": 0.0129,
+      "register + S-box output HD": 0.1721,
+      "std_of_activity": 395.7
+    },
+    "LUTs, settled only": {
+      "register HD": 0.1302,
+      "S-box output HD": 0.0619,
+      "register + S-box output HD": 0.1339,
+      "std_of_activity": 54.1
+    },
+    "LUTs, glitches only": {
+      "register HD": 0.2313,
+      "S-box output HD": 0.0047,
+      "register + S-box output HD": 0.1649,
+      "std_of_activity": 369.1
+    }
+  },
+  "attacks": {
+    "flip-flops, cycle 10": {
+      "rho_correct_key_whole_set": 0.252,
+      "mangard_traces_per_byte": 420,
+      "traces_per_experiment": 2102,
+      "n90_per_byte": 313,
+      "n90_per_byte_ci95": [
+        286,
+        313
+      ],
+      "n90_full_key": 539,
+      "n90_full_key_ci95": [
+        492,
+        590
+      ],
+      "final_success_rate_full_key": 1.0,
+      "seconds": 7.7
+    },
+    "LUTs, cycle 10 (sum)": {
+      "rho_correct_key_whole_set": 0.2336,
+      "mangard_traces_per_byte": 491,
+      "traces_per_experiment": 2458,
+      "n90_per_byte": 380,
+      "n90_per_byte_ci95": [
+        380,
+        380
+      ],
+      "n90_full_key": 665,
+      "n90_full_key_ci95": [
+        606,
+        730
+      ],
+      "final_success_rate_full_key": 1.0,
+      "seconds": 8.1
+    },
+    "LUTs, 20 bins of 1 ns in cycle 10": {
+      "rho_correct_key_whole_set": 0.2539,
+      "mangard_traces_per_byte": 414,
+      "traces_per_experiment": 2069,
+      "n90_per_byte": 406,
+      "n90_per_byte_ci95": [
+        371,
+        406
+      ],
+      "n90_full_key": 639,
+      "n90_full_key_ci95": [
+        639,
+        639
+      ],
+      "final_success_rate_full_key": 1.0,
+      "seconds": 17.1
+    },
+    "all nets, cycle 10 (sum)": {
+      "rho_correct_key_whole_set": 0.2341,
+      "mangard_traces_per_byte": 489,
+      "traces_per_experiment": 2447,
+      "n90_per_byte": 379,
+      "n90_per_byte_ci95": [
+        345,
+        379
+      ],
+      "n90_full_key": 663,
+      "n90_full_key_ci95": [
+        604,
+        663
+      ],
+      "final_success_rate_full_key": 1.0,
+      "seconds": 8.5
+    }
+  },
+  "setup": {
+    "core": "aes128_core (V0), post-fit netlist, fitter seed 1, Cyclone IV E EP4CE115F29C7",
+    "timing": "SDF slow corner 1200 mV 85 C, clock 20 ns, 1 ns bins",
+    "simulator": "Questa Altera Starter FPGA Edition 2025.2",
+    "traces": 3000,
+    "trace_seed": 6001,
+    "experiment_seed": 6002,
+    "experiments": 100,
+    "simulation_seconds_total": 11416.9,
+    "note": "experiments draw from the same set of traces without replacement; when the budget is the whole set, they differ only by the order of the traces"
+  }
+}
