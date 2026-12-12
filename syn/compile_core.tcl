@@ -29,9 +29,15 @@ set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
 # package first, then the cores
 set_global_assignment -name VHDL_FILE [file join $rtl_dir aes_pkg.vhd]
 set_global_assignment -name VHDL_FILE [file join $rtl_dir ${top}.vhd]
-# the masked cores (V2, V3) and the single masked S-box also need the masked S-box and its field package
-if {[lsearch {aes128_core_v2 aes128_core_v3 masked_sbox_reg} $top] >= 0} {
+# the masked designs also need their S-box and the field package:
+# Trichina gates for V2 (and its single S-box), DOM for V3 (and its single S-box)
+if {[lsearch {aes128_core_v2 masked_sbox_reg} $top] >= 0} {
     foreach f {aes_masked_pkg.vhd trichina_gf16.vhd masked_sbox.vhd} {
+        set_global_assignment -name VHDL_FILE [file join $rtl_dir $f]
+    }
+}
+if {[lsearch {aes128_core_v3 dom_sbox_reg} $top] >= 0} {
+    foreach f {aes_masked_pkg.vhd dom_sbox.vhd} {
         set_global_assignment -name VHDL_FILE [file join $rtl_dir $f]
     }
 }

@@ -79,8 +79,10 @@ def export_netlist(top: str, generics: list[str] | None = None) -> Netlist:
     vho = work / "simulation" / "questa" / f"{top}.vho"
     sdo = work / "simulation" / "questa" / f"{top}_vhd.sdo"
     names = ["aes_pkg.vhd", f"{top}.vhd"]
-    if top in ("aes128_core_v2", "aes128_core_v3", "masked_sbox_reg"):            # same rule as the Tcl script
+    if top in ("aes128_core_v2", "masked_sbox_reg"):            # same rule as the Tcl script
         names += ["aes_masked_pkg.vhd", "trichina_gf16.vhd", "masked_sbox.vhd"]
+    if top in ("aes128_core_v3", "dom_sbox_reg"):
+        names += ["aes_masked_pkg.vhd", "dom_sbox.vhd"]
     sources = [ROOT / "rtl" / n for n in names]
     if vho.exists() and sdo.exists() and vho.stat().st_mtime > max(s.stat().st_mtime for s in sources):
         return Netlist(top, vho, sdo)

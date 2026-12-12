@@ -12,7 +12,7 @@ use ieee.std_logic_1164.all;
 package tb_aes_util_pkg is
 
   constant CLK_PERIOD     : time    := 10 ns;
-  constant TIMEOUT_CYCLES : natural := 100;  -- far above the expected 11
+  constant TIMEOUT_CYCLES : natural := 100;  -- above the 61 cycles of V3, the slowest core
 
   -- Runs one encryption on the core and returns the ciphertext and the
   -- latency in rising edges, from the edge that samples start (counted as

@@ -11,7 +11,7 @@ The question I want to answer with my own numbers: **does a countermeasure
 that looks secure with a register-level leakage model still hold once the
 glitches of the real netlist are taken into account?**
 
-> **Status: milestone 7 of 9.** The unprotected core is verified and
+> **Status: milestone 8 of 9.** The unprotected core is verified and
 > synthesized, a CPA on traces simulated from it recovers the full 128-bit
 > key, the attack is measured properly (success rate, traces needed against
 > noise, TVLA), the same tooling breaks a real FPGA implementation from
@@ -22,6 +22,9 @@ glitches of the real netlist are taken into account?**
 > netlist: 73 % of the LUT toggles are glitches. First-order masking (V2)
 > passes the register-level t-test with a million traces, and fails it at
 > gate level after 8 000 traces of one S-box, through its glitches.
+> Domain-oriented masking (V3) closes that leak: no first-order leak in
+> 40 000 gate-level traces of one S-box, glitches included. But a
+> second-order CPA still recovers the full key of both masked cores.
 
 ![Correlation of the 256 guesses for one key byte](figures/m2_correlation_vs_guess.png)
 
@@ -36,8 +39,8 @@ glitches of the real netlist are taken into account?**
 | M5 | V1: random dummy rounds (hiding) | done |
 | M6 | Glitch-aware traces from the post-fit Quartus netlist | done |
 | M7 | V2: naive Boolean masking, register model vs glitch model | done |
-| M8 | V3: Domain-Oriented Masking, second-order attack | next |
-| M9 | Consolidation, v1.0 | |
+| M8 | V3: Domain-Oriented Masking, second-order attack | done |
+| M9 | Consolidation, v1.0 | next |
 
 ## The core (V0)
 
@@ -798,6 +801,206 @@ this.
 - The univariate second-order leak of the register model comes from two
   share registers switching together. DOM alone does not change that.
 
+## Third countermeasure: domain-oriented masking (milestone 8)
+
+M7 showed where V2 breaks: a Trichina gate is only safe if its wires
+settle in the right order, and in an FPGA they do not. V3 keeps the same
+two-share masking but builds the S-box with domain-oriented masking (DOM,
+Groß, Mangard and Korak, 2016). Share 0 and share 1 are two "domains".
+A product that mixes them is masked with a fresh nibble and stored in a
+flip-flop before it can meet anything else:
+
+```text
+c0 = a0*b0  xor  [a0*b1 xor z]reg        c1 = a1*b1  xor  [a1*b0 xor z]reg
+```
+
+Glitches cannot cross a flip-flop. Whatever order the wires settle in, a
+gate can only combine values that are already independent of the secret.
+
+### Three rules, each checked by removing it
+
+Registers alone are not enough. While building the S-box I ended up with
+three rules, and every one of them is needed:
+
+1. **Refresh dependent inputs.** `d^2 * d^4` (and later `d^6 * d^8` and
+   `ah * d^-1`) multiplies two values that come from the same sharing. One
+   operand gets a fresh mask and its own register first.
+2. **Register the integration.** The shares of `d` (inner term xor cross
+   term) are stored in a bank of their own before they feed the next
+   multiplication. Otherwise a gate in the next layer sees the inner and
+   cross terms of both domains at once.
+3. **No combinational path from both shares.** The map into the composite
+   field mixes all 8 bits of a byte. If it sits between the state register
+   and the first product, that product sees both full shares. So the state
+   register holds the shares already in the composite-field basis.
+
+The S-box becomes a five-bank pipeline (A to E), each bank loaded once per
+round by its own enable:
+
+```text
+state  t0, t1 (composite-field basis)
+A      ah*al (DOM), refreshed copies of ah and ah+al         z0, ra, rs
+B      d = integrated shares; d^2, d^4 + r1, d^8 + r2         r1, r2
+C      d^6 = d^2 * d^4 (DOM)                                  z2
+D      d^-1 = d^6 * d^8 (DOM)                                 z3
+E      high and low nibbles of the inverse (DOM)              z4, z5
+```
+
+A round takes 6 cycles (five banks, then the state register), so a block
+takes 61. The S-box uses 36 random bits per round, 576 for the 16 S-boxes,
+and a block needs 5 888 random bits in total, mask included.
+
+To check the rules, `sca/dom.py` describes the S-box as a small netlist
+(inputs, combinational nodes, flip-flops). For every node, the
+glitch-extended probe is the set of flip-flops in its combinational cone,
+i.e. everything a glitch on that node could show. A chi-square test then
+checks that the joint value of those flip-flops is independent of the
+S-box input, over 16 inputs x 1 048 576 random runs. Then I remove one rule
+at a time:
+
+| Design | Probes | Worst z | Worst probe sees |
+|---|---|---|---|
+| V3, all three rules | 62 | **3.3** | (noise) |
+| no refresh of `d^4` | 62 | 2 554 756 | `d0^2` and `d1^4`: both shares of `d` |
+| no integration register (bank B) | 53 | 225 978 | inner and cross terms of both domains |
+| state in the AES basis | 57 | 717 824 | both full input shares |
+
+![Probe test](figures/m8_probe_test.png)
+
+The z of the real design stays within noise (fail above 6). Each broken
+variant fails with z between 225 000 and 2.5 million, on exactly the gate the
+rule is about. The test only covers single probes on one S-box, with no
+transitions. It is a design check, not a proof.
+
+### Verification
+
+- `tests/test_dom.py` checks the DOM S-box on all 256 inputs with random
+  masks, the V3 model against AES on 300 blocks, the new VHDL constant
+  (`FROM_TOWER`), the packing of the random port, and the probe test with
+  its three negative controls.
+- GHDL: the V3 bench passes with random masks (ciphertext, latency 61,
+  output port at zero while busy). The dump of **every** data flip-flop
+  (2 states x 128 bits + 16 S-boxes x 120 bits = 2 176 bits) matches the
+  Python model on 100 blocks x 61 edges.
+- Negative controls: the latency check fails when 60 cycles are expected,
+  one flipped bit in the dump is reported, and a probe threshold set too
+  low fails the test.
+
+### Register model: same picture as V2
+
+Fixed against random plaintext, 1 000 000 blocks, flips of all data
+flip-flops at each of the 61 edges:
+
+| | max \|t\|, order 1 | max \|t\|, order 2 |
+|---|---|---|
+| V3, masks on | 2.43 | 65.9 |
+| V3, masks forced to 0 (control) | 1 753 | 511 |
+
+![TVLA, register model of V3](figures/m8_tvla_register.png)
+
+### Gate level, one DOM S-box: the glitches no longer leak
+
+Same method and same bench as M7: `rtl/dom_sbox_reg.vhd` puts one DOM
+S-box between registers, and Quartus places and routes it (seed 1). Questa
+runs it with its SDF delays, 40 ns clock, 7 cycles per trace. Inputs are
+`x = p xor k`, with fixed `p = 0` or random `p`, and fresh masks for every
+trace.
+
+- All 40 000 outputs are right, and both output shares match the model.
+- 687 LUT toggles per trace, 58 % of them glitches (the Trichina S-box
+  had 2 225 and 96 %). The registers stop the glitch cascades.
+- About 0.05 s of Questa per trace, half of what M7 needed.
+- Control with masks at zero (2 000 traces): |t| = 29 after 100 traces.
+
+| Activity, 40 000 traces | max \|t\|, order 1 | max \|t\|, order 2 |
+|---|---|---|
+| LUT toggles, glitches included, 1 ns bins | **2.88** | 22.2 (from 2 000 traces) |
+| LUT settled changes only, per cycle | 2.94 | 23.6 |
+| LUT glitches only, per cycle | 2.41 | 30.4 |
+| Flip-flop toggles, per cycle | 1.76 | 25.7 |
+
+![TVLA, DOM S-box against the Trichina S-box](figures/m8_tvla_sbox.png)
+
+The Trichina S-box crossed 4.5 after 8 000 traces. The DOM S-box stays
+below 3 with 40 000, glitches included. CPA on the 19 875 random-input
+traces, with the same seven models of unmasked values as in M7 (Hamming
+weight, all 280 bins):
+
+| Model | first order: rank | second order: rank |
+|---|---|---|
+| `x`, S-box input | 95 | 127 |
+| `d`, norm | 79 | **0, from 2 000 traces** |
+| `d^6` | 227 | **0, from 6 000** |
+| `d^-1` (the value that broke V2) | 145 | **0, from 6 000** |
+| inverse, high nibble | 200 | 58 |
+| inverse, low nibble | 133 | 113 |
+| `S(x)`, output | 168 | 47 |
+
+At first order nothing comes out: for every model the correct key byte
+correlates less than the best wrong guess. At second order (each bin
+centered over the traces, then squared), the key falls in 2 000 traces
+with the model `d`. Its two shares sit in the bank B registers and switch
+in the same cycle, so the variance of the toggle count depends on `d`.
+
+### Second-order attack on the full core (register model)
+
+Two shares only buy first-order security, and DOM does not change that. I
+attacked the last state edge of V2 and V3 in the register model with
+1 000 000 random blocks: centered square of the flips of both share
+registers, against the Hamming distance of the targeted byte. Gaussian
+noise is added to show how fast it hurts:
+
+| Traces for all 16 bytes of K10 | σ = 0 | σ = 8 | σ = 16 |
+|---|---|---|---|
+| V3, masks off, CPA order 1 | 1 000 | 2 000 | 5 000 |
+| V2, masks on, CPA order 2 | 200 000 | 500 000 | 7 / 16 bytes at 1 000 000 |
+| V3, masks on, CPA order 2 | 150 000 | 700 000 | 9 / 16 bytes at 1 000 000 |
+| V3, masks on, CPA order 1 | 0 / 16 bytes at 1 000 000 | | |
+
+![Second-order CPA, register model](figures/m8_second_order.png)
+
+Without noise, masking costs the attacker about 150 times more traces. With
+noise, the gap grows quickly: from σ = 0 to σ = 16 the first-order attack
+needs 5 times more traces, the second-order one more than 7 times and is
+not done at a million. This is why masking only works together with noise.
+The algorithmic noise of the 15 other bytes is already there at σ = 0. V2
+and V3 behave the same: the attack only sees the state register, which is
+identical in both.
+
+### Cost (Quartus, 5 seeds)
+
+| | V0 | V1, D = 15 | V2 | V3 |
+|---|---|---|---|---|
+| Logic elements | 4 890 | 5 761 | 9 767 | 9 642 |
+| Registers | 262 | 658 | 391 | 2 314 |
+| Fmax, mean ± std (MHz) | 105.7 ± 2.7 | 101.1 ± 1.0 | 47.2 ± 0.2 | 110.7 ± 3.2 |
+| Latency (cycles) | 11 | 27 | 11 | 61 |
+| Throughput (Mbit/s) | 1 230 | 479 | 549 | 232 |
+| Random bits per block | 0 | 260 | 3 968 | 5 888 |
+
+I expected V3 to be bigger than V2, and it is not. The logic is about the
+same and the five banks add 1 920 flip-flops, which the Cyclone IV logic
+elements already have next to their LUTs. The pipeline also cuts the
+critical path to one GF(2^4) product, so the clock goes back to V0's level.
+The real price is latency: 61 cycles per block instead of 11. That gives
+2.4 times less throughput than V2, plus 48 % more randomness. Several blocks
+could run through the pipeline at once to win the throughput back. I did
+not do it here.
+
+### Limits
+
+- The gate-level result is for one S-box, one netlist (fitter seed 1),
+  slow corner, every toggle counted as 1, no measurement noise. A clean
+  first-order t-test at 40 000 traces says the leak, if any, is much
+  smaller than V2's. It does not say there is none.
+- The probe test covers single glitch-extended probes on one S-box. It
+  does not cover transitions (a wire going from one masked value to
+  another) or the linear layers between S-boxes.
+- My second-order model of the output-register transition did not find
+  the key (rank 187 on the 9 822 traces whose two predecessors were random).
+  The `d` model above did.
+- The key schedule is still not masked, as in V2.
+
 ## Run it yourself
 
 ```bash
@@ -815,6 +1018,9 @@ python scripts/m6_glitch_traces.py       # Quartus netlist + Questa gate-level s
 python syn/run_synthesis.py --top aes128_core_v2
 python scripts/m7_masking.py             # V2: register model, core and S-box at gate level
 python scripts/m7_masking.py --parts register   # register model only (~6 min)
+python syn/run_synthesis.py --top aes128_core_v3
+python scripts/m8_dom.py                # V3: probes, register model, DOM S-box at gate level (~1 h)
+python scripts/m8_dom.py --parts probes,register,attack   # no Questa (~25 min)
 ```
 
 GHDL is found on `PATH` or through the `GHDL` environment variable, Quartus
@@ -829,16 +1035,18 @@ testbenches, not the Quartus and Questa steps.
 rtl/       VHDL: aes_pkg.vhd (round functions, S-box), aes128_core.vhd (V0),
            aes128_core_v1.vhd (V1, random dummy rounds), aes128_core_v2.vhd (V2,
            masked), masked_sbox.vhd + trichina_gf16.vhd + aes_masked_pkg.vhd,
-           masked_sbox_reg.vhd (one masked S-box between registers)
+           masked_sbox_reg.vhd (one masked S-box between registers),
+           aes128_core_v3.vhd (V3, DOM), dom_sbox.vhd, dom_sbox_reg.vhd
 tb/        self-checking testbenches, register dump for the traces,
            gate-level benches for the post-fit netlists (tb_gate_traces*,
-           tb_gate_sbox)
+           tb_gate_sbox, tb_gate_dom_sbox)
 sca/       Python: reference model (aes_ref), leakage model (leakage), CPA (cpa),
            metrics (SR, GE, N90, TVLA), repeated experiments (evaluation),
            REASSURE loader (reassure), two-byte CPA (pairwise),
            dummy-round schedules and V1 register model (dummy_rounds),
            VCD toggle counter for gate-level traces (glitch_traces),
-           bit-exact model of the masked core (masking)
+           bit-exact model of the masked core (masking), DOM core and
+           glitch-extended probe test (dom)
 tests/     pytest
 scripts/   vector generation, testbench runner, experiments
 syn/       Quartus scripts (synthesis, netlist + SDF export) and timing constraints
@@ -859,6 +1067,8 @@ figures/   figures, produced by the scripts
 - E. Trichina, *Combinational Logic Design for AES SubByte Transformation on Masked Data*, IACR ePrint 2003/236.
 - D. Canright, *A Very Compact S-Box for AES*, CHES 2005.
 - S. Mangard, N. Pramstaller, E. Oswald, *Successfully Attacking Masked AES Hardware Implementations*, CHES 2005.
+- H. Groß, S. Mangard, T. Korak, *Domain-Oriented Masking: Compact Masked Hardware Implementations with Arbitrary Protection Order*, ACM TIS 2016, IACR ePrint 2016/486.
+- S. Faust, V. Grosso, S. Merino Del Pozo, C. Paglialonga, F.-X. Standaert, *Composable Masking Schemes in the Presence of Physical Defaults & the Robust Probing Model*, TCHES 2018(3).
 - D. Bellizia, *REASSURE (H2020 731591) AES-128 32-bit FPGA dataset*, UCLouvain, Zenodo, doi:10.5281/zenodo.2541682, CC BY 4.0.
 
 ## License

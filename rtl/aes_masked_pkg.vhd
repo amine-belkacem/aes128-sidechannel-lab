@@ -22,6 +22,8 @@ package aes_masked_pkg is
   constant LAMBDA   : nibble_t := x"8";
   constant TO_TOWER : mat8_t := (x"A0", x"AC", x"D2", x"70", x"18", x"FC", x"04", x"A1");
   constant OUT_MAP  : mat8_t := (x"06", x"D0", x"EE", x"3B", x"25", x"69", x"3F", x"45");
+  -- inverse of TO_TOWER, for the ciphertext of core V3 (state kept in the tower basis)
+  constant FROM_TOWER : mat8_t := (x"D4", x"8E", x"54", x"CA", x"C2", x"02", x"B0", x"81");
   constant AFFINE_C : byte8_t := x"63";
 
   function gf16_mul (a, b : nibble_t) return nibble_t;
