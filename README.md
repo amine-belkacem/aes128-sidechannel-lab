@@ -11,7 +11,7 @@ The question I want to answer with my own numbers: **does a countermeasure
 that looks secure with a register-level leakage model still hold once the
 glitches of the real netlist are taken into account?**
 
-> **Status: milestone 6 of 9.** The unprotected core is verified and
+> **Status: milestone 7 of 9.** The unprotected core is verified and
 > synthesized, a CPA on traces simulated from it recovers the full 128-bit
 > key, the attack is measured properly (success rate, traces needed against
 > noise, TVLA), the same tooling breaks a real FPGA implementation from
@@ -19,7 +19,9 @@ glitches of the real netlist are taken into account?**
 > rounds) is built, attacked and costed: 28 times more traces for an
 > unprofiled attacker at D = 15, but only 3.7 times for a profiled one.
 > Traces now also come from a gate-level timing simulation of the post-fit
-> netlist: 73 % of the LUT toggles are glitches.
+> netlist: 73 % of the LUT toggles are glitches. First-order masking (V2)
+> passes the register-level t-test with a million traces, and fails it at
+> gate level after 8 000 traces of one S-box, through its glitches.
 
 ![Correlation of the 256 guesses for one key byte](figures/m2_correlation_vs_guess.png)
 
@@ -33,8 +35,8 @@ glitches of the real netlist are taken into account?**
 | M4 | Same attack on a public set of real FPGA traces | done |
 | M5 | V1: random dummy rounds (hiding) | done |
 | M6 | Glitch-aware traces from the post-fit Quartus netlist | done |
-| M7 | V2: naive Boolean masking, register model vs glitch model | next |
-| M8 | V3: Domain-Oriented Masking, second-order attack | |
+| M7 | V2: naive Boolean masking, register model vs glitch model | done |
+| M8 | V3: Domain-Oriented Masking, second-order attack | next |
 | M9 | Consolidation, v1.0 | |
 
 ## The core (V0)
@@ -644,6 +646,158 @@ proven secure on register values can leak through them.
   counts.
 - 3 000 traces, limited by the simulation time.
 
+## Second countermeasure: first-order masking (milestone 7)
+
+V2 splits the state into two shares, `state = s0 xor s1`, with a fresh
+128-bit mask per block. ShiftRows, MixColumns and AddRoundKey are linear,
+so each share goes through them on its own. The S-box is the hard part.
+I compute it in the composite field GF((2^4)^2), where the inversion only
+needs GF(2^4) multiplications, and every multiplication of two shared
+values is a Trichina gate:
+
+```text
+c0 = (((r xor a0*b0) xor a0*b1) xor a1*b0) xor a1*b1        c1 = r
+```
+
+Each partial sum is masked by the fresh nibble `r`, so every wire, taken
+alone, is independent of the secret. Five gates per S-box plus one refresh
+(the two operands of `d^2 * d^4` come from the same sharing): 24 random
+bits per S-box, 384 per round, 3 968 per block. The key schedule is not
+masked. This is the textbook "naive" masking: secure on paper, with no
+control over when the signals arrive.
+
+One synthesis detail matters. Without care, Quartus may factor
+`a0*b0 xor a0*b1` into `a0*(b0 xor b1) = a0*b`, an unmasked value in one
+LUT. Every product and partial sum of the gate carries the `keep`
+attribute, so the netlist keeps the structure of the equations and only
+the timing can betray it.
+
+### Verification
+
+- `sca/masking.py` is a bit-exact model. `tests/test_masking.py` checks:
+  - the field map is an isomorphism;
+  - the masked S-box gives S(x) for all 256 inputs;
+  - the VHDL constants match the Python ones;
+  - with zero randomness, the model falls back to the V0 state.
+- The same test enumerates **every** input and every value of the
+  randomness involved, for the first 23 wires of the S-box. Each
+  distribution is the same whatever the secret. A negative control (the
+  factored product `ah0 * al`) must fail that check, and it does.
+- GHDL: the V2 bench passes 1 000 random blocks with random masks
+  (ciphertext, latency 11, port at zero while busy), and the dump of both
+  share registers matches the Python model on 200 blocks x 11 edges.
+
+### Register model: the masking does its job, at first order
+
+Fixed against random plaintext, 1 000 000 blocks, flips of both share
+registers per edge (`scripts/m7_masking.py`, part 1):
+
+| | max \|t\|, order 1 | max \|t\|, order 2 | CPA round 10, bytes found |
+|---|---|---|---|
+| V2, masks on | 2.55 | 58.3 | 0 / 16 |
+| V2, masks forced to 0 (control) | 1 474 | 504 | 16 / 16 |
+
+![TVLA, register model](figures/m7_tvla_register.png)
+
+The first-order test passes with a million traces. The second order fails,
+as expected: both share registers switch in the same clock cycle, and an
+attacker who sees the sum of their flips sees a variance that depends on
+the data.
+
+### Gate level, full core: 98 % glitches, and too slow to simulate
+
+I ran the post-fit netlist of V2 in Questa as in M6 (40 ns clock, the
+slow-corner Fmax is 47 MHz):
+
+| Per round cycle | V0 (M6) | V2 |
+|---|---|---|
+| LUT toggles | 8 341 | 112 302 |
+| LUT settled changes | 2 274 | 2 614 |
+| Share of glitches | 73 % | **97.7 %** |
+
+The chained Trichina gates multiply the glitches: 13 times more toggles
+than V0 for about the same number of real value changes. The cost is
+132 s of simulation per block, so I stopped at 100 blocks. They are all
+right, and every share-register flip matches the model. On those 100
+blocks the first-order t-test peaks at 7.5, but in the cycle before the
+load edge. That is where the bench drives the new plaintext onto the input
+ports, so it is a leak of the public plaintext, not of the key. In the
+load and round cycles the maximum is 2.5. 100 blocks are far too few to
+conclude anything about the S-boxes.
+
+### Gate level, one masked S-box: the glitches leak
+
+To get enough traces I evaluated the gadget alone, which is the usual
+practice: `rtl/masked_sbox_reg.vhd` puts one masked S-box between an
+input and an output register. Quartus places and routes it, Questa
+simulates it with its SDF delays, 0.11 s per trace. The shares are made
+by the bench, so no unmasked value crosses the ports. Each trace is
+`x = p xor k`, with a fixed key byte `k`, fixed `p = 0` or random `p`
+chosen at random per trace, and fresh masks every time.
+
+- All 40 000 outputs are right, and both output shares match the Python
+  model bit for bit.
+- 95.7 % of the 2 225 LUT toggles per trace are glitches.
+- Control with the masks at zero (2 000 traces): |t| = 31 after 100
+  traces, on the toggles and on the settled values alike.
+
+TVLA with masks on, 40 000 traces:
+
+| Activity | max \|t\|, order 1 | max \|t\|, order 2 |
+|---|---|---|
+| LUT toggles, glitches included, 1 ns bins | **6.94** (from 8 000 traces) | 14.1 |
+| LUT settled changes only, per cycle | 0.37 | 14.0 |
+| Flip-flop toggles, per cycle | 2.52 | 13.1 |
+
+![TVLA on one masked S-box](figures/m7_tvla_sbox.png)
+
+This is the result M6 was built for. Without the glitches (settled values
+only), the first-order test passes, exactly as the register model
+predicts. With the glitches, it fails, 16 to 20 ns after the edge, at the
+end of the combinational path, where the inverse is computed.
+
+Which value leaks? I ran a CPA on the 19 959 random-input traces, with one
+model per unmasked value a Trichina gate can show for a moment (Hamming
+weight, all 80 bins):
+
+![CPA on one masked S-box](figures/m7_cpa_sbox.png)
+
+Only one model finds the key byte: `d^-1`, the output of gate 3
+(`d^6 * d^8`). ρ = 0.045 against 0.028 for the best wrong guess, rank 0
+from 4 000 traces on. The S-box input and output models stay at random
+ranks. The glitch leaks the intermediate that the third gate computes when
+its fresh mask `r` arrives after the products.
+
+### Cost (Quartus, 5 seeds)
+
+| | V0 | V1, D = 15 | V2 |
+|---|---|---|---|
+| Logic elements | 4 890 | 5 761 | 9 767 |
+| Registers | 262 | 658 | 391 |
+| Fmax, mean ± std (MHz) | 105.7 ± 2.7 | 101.1 ± 1.0 | 47.2 ± 0.2 |
+| Latency (cycles) | 11 | 27 | 11 |
+| Throughput (Mbit/s) | 1 230 | 479 | 549 |
+| Random bits per block | 0 | 260 | 3 968 |
+
+Masking doubles the area and halves the clock: four Trichina gates in
+series sit on the critical path of every round. A countermeasure that passes the
+register-level test at a million traces fails at the gate level with 8 000
+traces of a single S-box. Glitch-robust masking (V3, Domain-Oriented
+Masking) adds a register stage inside each multiplication to stop exactly
+this.
+
+### Limits
+
+- The gate-level evidence of a leak comes from one S-box, not from the
+  full core: 132 s per block of the full core is out of reach here. In the
+  core the 15 other S-boxes add algorithmic noise, so more traces would be
+  needed there.
+- One netlist per circuit (fitter seed 1), slow corner, every toggle counts
+  1, no measurement noise: the numbers of traces are those of a perfect
+  probe on a first-order model.
+- The univariate second-order leak of the register model comes from two
+  share registers switching together. DOM alone does not change that.
+
 ## Run it yourself
 
 ```bash
@@ -658,6 +812,9 @@ python scripts/m4_real_traces.py         # downloads 116 MB from Zenodo, ~70 min
 python syn/run_synthesis.py --top aes128_core_v1 --generic MAX_DUMMY=15   # also 0, 3, 7
 python scripts/m5_dummy_rounds.py        # V1: GHDL pools, attacks, TVLA (~45 min)
 python scripts/m6_glitch_traces.py       # Quartus netlist + Questa gate-level sim (~3 h 10 min)
+python syn/run_synthesis.py --top aes128_core_v2
+python scripts/m7_masking.py             # V2: register model, core and S-box at gate level
+python scripts/m7_masking.py --parts register   # register model only (~6 min)
 ```
 
 GHDL is found on `PATH` or through the `GHDL` environment variable, Quartus
@@ -670,14 +827,18 @@ testbenches, not the Quartus and Questa steps.
 
 ```text
 rtl/       VHDL: aes_pkg.vhd (round functions, S-box), aes128_core.vhd (V0),
-           aes128_core_v1.vhd (V1, random dummy rounds)
+           aes128_core_v1.vhd (V1, random dummy rounds), aes128_core_v2.vhd (V2,
+           masked), masked_sbox.vhd + trichina_gf16.vhd + aes_masked_pkg.vhd,
+           masked_sbox_reg.vhd (one masked S-box between registers)
 tb/        self-checking testbenches, register dump for the traces,
-           gate-level bench for the post-fit netlist (tb_gate_traces)
+           gate-level benches for the post-fit netlists (tb_gate_traces*,
+           tb_gate_sbox)
 sca/       Python: reference model (aes_ref), leakage model (leakage), CPA (cpa),
            metrics (SR, GE, N90, TVLA), repeated experiments (evaluation),
            REASSURE loader (reassure), two-byte CPA (pairwise),
            dummy-round schedules and V1 register model (dummy_rounds),
-           VCD toggle counter for gate-level traces (glitch_traces)
+           VCD toggle counter for gate-level traces (glitch_traces),
+           bit-exact model of the masked core (masking)
 tests/     pytest
 scripts/   vector generation, testbench runner, experiments
 syn/       Quartus scripts (synthesis, netlist + SDF export) and timing constraints
@@ -695,6 +856,9 @@ figures/   figures, produced by the scripts
 - F.-X. Standaert, T. Malkin, M. Yung, *A Unified Framework for the Analysis of Side-Channel Key Recovery Attacks*, EUROCRYPT 2009.
 - G. Goodwill, B. Jun, J. Jaffe, P. Rohatgi, *A testing methodology for side-channel resistance validation*, NIST NIAT 2011.
 - T. Schneider, A. Moradi, *Leakage Assessment Methodology*, CHES 2015.
+- E. Trichina, *Combinational Logic Design for AES SubByte Transformation on Masked Data*, IACR ePrint 2003/236.
+- D. Canright, *A Very Compact S-Box for AES*, CHES 2005.
+- S. Mangard, N. Pramstaller, E. Oswald, *Successfully Attacking Masked AES Hardware Implementations*, CHES 2005.
 - D. Bellizia, *REASSURE (H2020 731591) AES-128 32-bit FPGA dataset*, UCLouvain, Zenodo, doi:10.5281/zenodo.2541682, CC BY 4.0.
 
 ## License

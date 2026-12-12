@@ -29,6 +29,12 @@ set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
 # package first, then the cores
 set_global_assignment -name VHDL_FILE [file join $rtl_dir aes_pkg.vhd]
 set_global_assignment -name VHDL_FILE [file join $rtl_dir ${top}.vhd]
+# the masked cores (V2, V3) and the single masked S-box also need the masked S-box and its field package
+if {[lsearch {aes128_core_v2 aes128_core_v3 masked_sbox_reg} $top] >= 0} {
+    foreach f {aes_masked_pkg.vhd trichina_gf16.vhd masked_sbox.vhd} {
+        set_global_assignment -name VHDL_FILE [file join $rtl_dir $f]
+    }
+}
 
 # top-level generics, e.g. MAX_DUMMY=15 for the V1 core
 foreach g $generics {
@@ -38,7 +44,7 @@ foreach g $generics {
 
 # all ports except the clock become virtual pins (rnd ports exist from V1 on;
 # an assignment to a missing port is only a warning)
-foreach port {rst start key[*] plaintext[*] rnd[*] rnd_delay[*] ciphertext[*] busy done} {
+foreach port {rst start key[*] plaintext[*] rnd[*] rnd_delay[*] rnd_mask[*] rnd_round[*] x0_in[*] x1_in[*] rnd_in[*] y0[*] y1[*] ciphertext[*] busy done} {
     set_instance_assignment -name VIRTUAL_PIN ON -to $port
 }
 

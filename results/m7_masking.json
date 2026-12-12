@@ -1,0 +1,388 @@
+{
+  "register_model": {
+    "V2, masks on": {
+      "tvla_order1_abs_t_per_edge": [
+        0.59,
+        0.43,
+        0.33,
+        0.45,
+        1.41,
+        2.55,
+        1.5,
+        0.1,
+        0.47,
+        1.93,
+        0.85
+      ],
+      "tvla_order1_max": 2.55,
+      "tvla_order2_abs_t_per_edge": [
+        21.47,
+        17.02,
+        10.77,
+        21.9,
+        0.43,
+        35.34,
+        12.21,
+        29.03,
+        6.47,
+        28.4,
+        58.26
+      ],
+      "tvla_order2_max": 58.26,
+      "cpa_round10_register_hd": {
+        "ranks": [
+          37,
+          97,
+          117,
+          203,
+          156,
+          170,
+          40,
+          221,
+          21,
+          247,
+          195,
+          251,
+          149,
+          146,
+          167,
+          229
+        ],
+        "bytes_found": 0,
+        "mean_rank": 152.9
+      },
+      "cpa_traces": 499809
+    },
+    "V2, masks forced to 0": {
+      "tvla_order1_abs_t_per_edge": [
+        353.87,
+        374.6,
+        249.32,
+        500.67,
+        0.4,
+        748.94,
+        248.66,
+        623.01,
+        124.18,
+        625.31,
+        1474.35
+      ],
+      "tvla_order1_max": 1474.35,
+      "tvla_order2_abs_t_per_edge": [
+        0.09,
+        501.75,
+        501.7,
+        503.06,
+        503.97,
+        501.39,
+        503.12,
+        502.11,
+        501.66,
+        502.64,
+        501.78
+      ],
+      "tvla_order2_max": 503.97,
+      "cpa_round10_register_hd": {
+        "ranks": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "bytes_found": 16,
+        "mean_rank": 0.0
+      },
+      "cpa_traces": 499809
+    },
+    "blocks": 1000000,
+    "fixed_blocks": 500191,
+    "seed": 7001
+  },
+  "gate_level_sbox": {
+    "control_masks_off": {
+      "traces": 2000,
+      "tvla": {
+        "LUTs, all toggles, 1 ns bins": {
+          "order1": {
+            "max_abs_t": 31.22,
+            "samples_over_4.5": 16,
+            "samples": 80,
+            "first_traces_over_4.5": 100
+          },
+          "order2": {
+            "max_abs_t": 54.24,
+            "samples_over_4.5": 16,
+            "samples": 80,
+            "first_traces_over_4.5": 100
+          }
+        },
+        "LUTs, settled changes, per cycle": {
+          "order1": {
+            "max_abs_t": 29.87,
+            "samples_over_4.5": 1,
+            "samples": 2,
+            "first_traces_over_4.5": 100
+          },
+          "order2": {
+            "max_abs_t": 46.6,
+            "samples_over_4.5": 1,
+            "samples": 2,
+            "first_traces_over_4.5": 100
+          }
+        }
+      }
+    },
+    "verification": {
+      "traces": 40000,
+      "outputs_right": 40000,
+      "shares_equal_to_model": 40000
+    },
+    "activity": {
+      "lut_toggles_per_trace_mean": 2225.1,
+      "lut_settled_changes_per_trace_mean": 96.4,
+      "glitch_share": 0.9567,
+      "flip_flop_toggles_per_trace_mean": 28.0
+    },
+    "tvla": {
+      "LUTs, all toggles, 1 ns bins": {
+        "order1": {
+          "max_abs_t": 6.94,
+          "samples_over_4.5": 3,
+          "samples": 80,
+          "first_traces_over_4.5": 8000
+        },
+        "order2": {
+          "max_abs_t": 14.14,
+          "samples_over_4.5": 9,
+          "samples": 80,
+          "first_traces_over_4.5": 5000
+        }
+      },
+      "LUTs, settled changes, per cycle": {
+        "order1": {
+          "max_abs_t": 0.37,
+          "samples_over_4.5": 0,
+          "samples": 2,
+          "first_traces_over_4.5": null
+        },
+        "order2": {
+          "max_abs_t": 13.99,
+          "samples_over_4.5": 1,
+          "samples": 2,
+          "first_traces_over_4.5": 4000
+        }
+      },
+      "LUTs, glitches only, per cycle": {
+        "order1": {
+          "max_abs_t": 2.5,
+          "samples_over_4.5": 0,
+          "samples": 2,
+          "first_traces_over_4.5": null
+        },
+        "order2": {
+          "max_abs_t": 3.78,
+          "samples_over_4.5": 0,
+          "samples": 2,
+          "first_traces_over_4.5": null
+        }
+      },
+      "flip-flops, per cycle": {
+        "order1": {
+          "max_abs_t": 2.52,
+          "samples_over_4.5": 0,
+          "samples": 2,
+          "first_traces_over_4.5": null
+        },
+        "order2": {
+          "max_abs_t": 13.08,
+          "samples_over_4.5": 1,
+          "samples": 2,
+          "first_traces_over_4.5": 5000
+        }
+      }
+    },
+    "cpa": {
+      "traces": 19959,
+      "key_byte": 43,
+      "models": {
+        "x (S-box input)": {
+          "final_rank": 241,
+          "max_abs_rho_correct": 0.0089,
+          "max_abs_rho_best_wrong": 0.0305,
+          "rank_0_from_traces": null
+        },
+        "ah * al (gate 1)": {
+          "final_rank": 67,
+          "max_abs_rho_correct": 0.0178,
+          "max_abs_rho_best_wrong": 0.0344,
+          "rank_0_from_traces": null
+        },
+        "d (norm)": {
+          "final_rank": 36,
+          "max_abs_rho_correct": 0.0201,
+          "max_abs_rho_best_wrong": 0.0314,
+          "rank_0_from_traces": null
+        },
+        "d^6 (gate 2)": {
+          "final_rank": 83,
+          "max_abs_rho_correct": 0.0172,
+          "max_abs_rho_best_wrong": 0.0337,
+          "rank_0_from_traces": null
+        },
+        "d^-1 (gate 3)": {
+          "final_rank": 0,
+          "max_abs_rho_correct": 0.0453,
+          "max_abs_rho_best_wrong": 0.0284,
+          "rank_0_from_traces": 4000
+        },
+        "inverse, high nibble (gate 4)": {
+          "final_rank": 27,
+          "max_abs_rho_correct": 0.0205,
+          "max_abs_rho_best_wrong": 0.0313,
+          "rank_0_from_traces": null
+        },
+        "inverse, low nibble (gate 5)": {
+          "final_rank": 98,
+          "max_abs_rho_correct": 0.0155,
+          "max_abs_rho_best_wrong": 0.0297,
+          "rank_0_from_traces": null
+        },
+        "S(x) (S-box output)": {
+          "final_rank": 226,
+          "max_abs_rho_correct": 0.011,
+          "max_abs_rho_best_wrong": 0.0339,
+          "rank_0_from_traces": null
+        }
+      }
+    },
+    "setup": {
+      "circuit": "masked_sbox_reg (one masked S-box between registers), post-fit netlist, fitter seed 1, Cyclone IV E EP4CE115F29C7",
+      "timing": "SDF slow corner 1200 mV 85 C, clock 40 ns, 2 cycles per trace, 1 ns bins",
+      "traces": 40000,
+      "fixed_traces": 20041,
+      "seed": 7003,
+      "fixed_input": "p = 0x00, x = p ^ k",
+      "simulation_seconds_total": 4429.8
+    }
+  },
+  "gate_level_core": {
+    "verification": {
+      "blocks": 100,
+      "ciphertexts_right": 100,
+      "register_flips_checked": 2200
+    },
+    "activity": {
+      "comb_toggles_per_round_cycle_mean": 112301.7,
+      "comb_settled_per_round_cycle_mean": 2613.5,
+      "glitch_share_of_comb_toggles": 0.9767,
+      "reg_toggles_per_round_cycle_mean": 195.3
+    },
+    "tvla": {
+      "LUTs, all toggles, 1 ns bins": {
+        "order1": {
+          "max_abs_t": 7.55,
+          "samples_over_4.5": 4,
+          "samples": 480,
+          "first_blocks_over_4.5": null
+        },
+        "order2": {
+          "max_abs_t": 12.27,
+          "samples_over_4.5": 4,
+          "samples": 480,
+          "first_blocks_over_4.5": null
+        }
+      },
+      "LUTs, all toggles, 1 ns bins, load and round cycles": {
+        "order1": {
+          "max_abs_t": 2.47,
+          "samples_over_4.5": 0,
+          "samples": 440,
+          "first_blocks_over_4.5": null
+        },
+        "order2": {
+          "max_abs_t": 2.86,
+          "samples_over_4.5": 0,
+          "samples": 440,
+          "first_blocks_over_4.5": null
+        }
+      },
+      "LUTs, all toggles, per cycle": {
+        "order1": {
+          "max_abs_t": 7.26,
+          "samples_over_4.5": 1,
+          "samples": 12,
+          "first_blocks_over_4.5": null
+        },
+        "order2": {
+          "max_abs_t": 17.57,
+          "samples_over_4.5": 1,
+          "samples": 12,
+          "first_blocks_over_4.5": null
+        }
+      },
+      "LUTs, settled changes, per cycle": {
+        "order1": {
+          "max_abs_t": 2.38,
+          "samples_over_4.5": 0,
+          "samples": 12,
+          "first_blocks_over_4.5": null
+        },
+        "order2": {
+          "max_abs_t": 1.83,
+          "samples_over_4.5": 0,
+          "samples": 12,
+          "first_blocks_over_4.5": null
+        }
+      },
+      "LUTs, glitches only, per cycle": {
+        "order1": {
+          "max_abs_t": 6.83,
+          "samples_over_4.5": 1,
+          "samples": 12,
+          "first_blocks_over_4.5": null
+        },
+        "order2": {
+          "max_abs_t": 13.22,
+          "samples_over_4.5": 1,
+          "samples": 12,
+          "first_blocks_over_4.5": null
+        }
+      },
+      "flip-flops, per cycle": {
+        "order1": {
+          "max_abs_t": 1.49,
+          "samples_over_4.5": 0,
+          "samples": 12,
+          "first_blocks_over_4.5": null
+        },
+        "order2": {
+          "max_abs_t": 2.95,
+          "samples_over_4.5": 0,
+          "samples": 12,
+          "first_blocks_over_4.5": null
+        }
+      }
+    },
+    "setup": {
+      "core": "aes128_core_v2, post-fit netlist, fitter seed 1, Cyclone IV E EP4CE115F29C7",
+      "timing": "SDF slow corner 1200 mV 85 C, clock 40 ns, 1 ns bins",
+      "simulator": "Questa Altera Starter FPGA Edition 2025.2",
+      "blocks": 100,
+      "fixed_blocks": 55,
+      "seed": 7002,
+      "simulation_seconds_total": 12945.0
+    }
+  }
+}
