@@ -2,31 +2,54 @@
 
 [![tests](https://github.com/amine-belkacem/aes128-sidechannel-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/amine-belkacem/aes128-sidechannel-lab/actions/workflows/tests.yml)
 
-I am building an AES-128 core in VHDL, attacking it with correlation power
-analysis (CPA) on simulated power traces, then protecting it and measuring
-how much harder the attack becomes. Everything runs in simulation, with no
+I built an AES-128 core in VHDL, attacked it with correlation power
+analysis (CPA) on simulated power traces, then protected it three times and
+measured how much harder each attack becomes. Everything runs in simulation, with no
 FPGA board: GHDL and Questa for the traces, Quartus for the cost in logic.
 
 The question I want to answer with my own numbers: **does a countermeasure
 that looks secure with a register-level leakage model still hold once the
 glitches of the real netlist are taken into account?**
 
-> **Status: milestone 8 of 9.** The unprotected core is verified and
-> synthesized, a CPA on traces simulated from it recovers the full 128-bit
-> key, the attack is measured properly (success rate, traces needed against
-> noise, TVLA), the same tooling breaks a real FPGA implementation from
-> public oscilloscope traces, and the first countermeasure (random dummy
-> rounds) is built, attacked and costed: 28 times more traces for an
-> unprofiled attacker at D = 15, but only 3.7 times for a profiled one.
-> Traces now also come from a gate-level timing simulation of the post-fit
-> netlist: 73 % of the LUT toggles are glitches. First-order masking (V2)
-> passes the register-level t-test with a million traces, and fails it at
+> **Status: complete (v1.0).** Four cores, the same tooling for all of
+> them, and one answer to the question above: **not always.** First-order masking
+> passes the register-level t-test with a million traces and fails it at
 > gate level after 8 000 traces of one S-box, through its glitches.
-> Domain-oriented masking (V3) closes that leak: no first-order leak in
-> 40 000 gate-level traces of one S-box, glitches included. But a
-> second-order CPA still recovers the full key of both masked cores.
+> Domain-oriented masking closes that leak (40 000 gate-level traces, no
+> first-order leak), and a second-order attack still recovers the key of
+> both masked cores.
 
-![Correlation of the 256 guesses for one key byte](figures/m2_correlation_vs_guess.png)
+## Results at a glance
+
+![Overview of the four cores](figures/m9_overview.png)
+
+| Core | Protection | What breaks it here | Cost against V0 |
+|---|---|---|---|
+| V0 | none | CPA, full key in 632 traces (N90) | reference: 4 890 LE, 1 230 Mbit/s |
+| V1 | random dummy rounds, D = 15 | CPA on the integrated rounds, 15 000 traces; 2 005 after a profiled realignment | +18 % logic, 39 % of the throughput |
+| V2 | Boolean masking, Trichina gates | first order: glitches (one S-box, \|t\| = 6.94 from 8 000 traces); second order: 200 000 traces | 2 x logic, 45 % of the throughput, 3 968 random bits per block |
+| V3 | domain-oriented masking (DOM) | second order only: 150 000 traces (full core), 2 000 (one S-box at gate level) | same logic as V2, 9 x registers, 19 % of the throughput, 5 888 random bits |
+
+What I take from the whole project:
+
+- **A model is only as good as what it leaves out.** The register model
+  (M2-M5) predicts the CPA on the unprotected core within 6 %, and within
+  9 to 23 % on real FPGA traces (M4). It sees no first-order leak in V2,
+  and the post-fit netlist leaks anyway (M7), because 96 % of the
+  switching inside the masked S-box is glitches.
+- **Hiding buys less than it seems.** Dummy rounds multiply the cost of a
+  plain CPA by 28, but only by 3.7 for an attacker who profiles the
+  device (M5).
+- **Glitch-robust masking works, but it costs latency.** DOM needs fresh
+  randomness and a register bank in every multiplication, which takes the
+  latency from 11 to 61 cycles. Two shares stop the first order only.
+- **Every negative claim comes with a control that fails.** Each test
+  that should see nothing is run again with the protection switched off
+  or a rule removed, and it must see the leak.
+
+`python scripts/m9_summary.py` builds this figure and
+[its numbers](results/m9_summary.json) from the result files of the
+milestones. The details, method and limits of each step are below.
 
 ## Roadmap
 
@@ -40,7 +63,7 @@ glitches of the real netlist are taken into account?**
 | M6 | Glitch-aware traces from the post-fit Quartus netlist | done |
 | M7 | V2: naive Boolean masking, register model vs glitch model | done |
 | M8 | V3: Domain-Oriented Masking, second-order attack | done |
-| M9 | Consolidation, v1.0 | next |
+| M9 | Consolidation, v1.0 | done |
 
 ## The core (V0)
 
@@ -84,7 +107,9 @@ contains the resulting ROM logic.
 | `tests/test_real_traces.py` (7 tests) | REASSURE loader on small synthetic .mat files, a single corrupted ciphertext rejected with its row, first-round models worked out by hand, key recovery from first-round round key | pass |
 | `tests/test_pairwise.py` (5 tests) | two-byte prediction by hand (SBOX(00) ⊕ SBOX(01) = 1f, HW 5), running correlation = `numpy.corrcoef`, greedy pair selection by hand, all 8 pairs recovered from synthetic traces at 600 traces and **not** at 20 | pass |
 | `tb_aes_v1_random`, `tb_trace_dump_v1`, `tests/test_dummy_rounds.py` | V1 core, see [milestone 5](#first-countermeasure-random-dummy-rounds-milestone-5) | pass |
-| fault injection | `tb_aes_kat` with one expected bit flipped, and `tb_aes_v1_random` expecting one cycle less, **must fail** | both fail as expected |
+| `tb_aes_v2_random`, `tb_trace_dump_v2`, `tests/test_masking.py` | V2 core, see [milestone 7](#second-countermeasure-first-order-masking-milestone-7) | pass |
+| `tb_aes_v3_random`, `tb_trace_dump_v3`, `tests/test_dom.py` | V3 core, every data flip-flop against the model, see [milestone 8](#third-countermeasure-domain-oriented-masking-milestone-8) | pass |
+| fault injection | `tb_aes_kat` with one expected bit flipped, and the V1, V2 and V3 benches expecting one cycle less, **must fail** | all four fail as expected |
 
 Every testbench prints `ECHEC <check>: obtenu <value>, attendu <value>` on a
 mismatch and ends with `severity failure`, so GHDL returns a non-zero exit
@@ -234,7 +259,7 @@ What I take from it:
 - **The full key costs about 1.5x more than one byte**, at every noise
   level. That is expected: all 16 attacks must succeed at the same time, so
   each byte needs a per-byte success rate of 0.9^(1/16) = 99.3 %, not 90 %.
-- These numbers are the baseline that every countermeasure will be compared
+- These numbers are the baseline that every countermeasure is compared
   to in milestones 5, 7 and 8.
 
 | | |
@@ -1021,6 +1046,7 @@ python scripts/m7_masking.py --parts register   # register model only (~6 min)
 python syn/run_synthesis.py --top aes128_core_v3
 python scripts/m8_dom.py                # V3: probes, register model, DOM S-box at gate level (~1 h)
 python scripts/m8_dom.py --parts probes,register,attack   # no Questa (~25 min)
+python scripts/m9_summary.py            # overview figure from the result files (seconds)
 ```
 
 GHDL is found on `PATH` or through the `GHDL` environment variable, Quartus

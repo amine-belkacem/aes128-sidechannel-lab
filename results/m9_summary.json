@@ -1,0 +1,107 @@
+{
+  "traces_for_full_key": [
+    {
+      "attack": "V0, CPA",
+      "traces": 632,
+      "kind": "N90",
+      "source": "M3"
+    },
+    {
+      "attack": "V1 (D = 15), CPA on the integrated rounds",
+      "traces": 15000,
+      "kind": "N90",
+      "source": "M5"
+    },
+    {
+      "attack": "V1 (D = 15), profiled realignment, then CPA",
+      "traces": 2005,
+      "kind": "N90",
+      "source": "M5"
+    },
+    {
+      "attack": "V2, first-order CPA",
+      "traces": null,
+      "kind": "not found",
+      "source": "0/16 bytes with 499,809 traces (M7)"
+    },
+    {
+      "attack": "V2, second-order CPA",
+      "traces": 200000,
+      "kind": "one run",
+      "source": "M8"
+    },
+    {
+      "attack": "V3, first-order CPA",
+      "traces": null,
+      "kind": "not found",
+      "source": "0/16 bytes with 1,000,000 traces (M8)"
+    },
+    {
+      "attack": "V3, second-order CPA",
+      "traces": 150000,
+      "kind": "one run",
+      "source": "M8"
+    }
+  ],
+  "first_order_tvla_max_abs_t": {
+    "V2 (Trichina)": {
+      "register model, masks on": 2.55,
+      "register model, masks off": 1474.35,
+      "gate level, one S-box, masks on": 6.94,
+      "gate level, one S-box, masks off": 31.22
+    },
+    "V3 (DOM)": {
+      "register model, masks on": 2.43,
+      "register model, masks off": 1752.53,
+      "gate level, one S-box, masks on": 2.88,
+      "gate level, one S-box, masks off": 28.72
+    }
+  },
+  "gate_level_traces": {
+    "V2 (Trichina)": 40000,
+    "V3 (DOM)": 40000
+  },
+  "register_blocks": {
+    "V2 (Trichina)": 1000000,
+    "V3 (DOM)": 1000000
+  },
+  "cost": {
+    "V0 (unprotected)": {
+      "seeds": 5,
+      "logic_elements": 4890.0,
+      "registers": 262.0,
+      "fmax_mhz_mean": 105.7,
+      "fmax_mhz_std": 2.7,
+      "cycles_per_block": 11,
+      "throughput_mbit_s": 1229.8,
+      "random_bits_per_block": 0
+    },
+    "V1 (dummy rounds, D = 15)": {
+      "seeds": 5,
+      "logic_elements": 5761.2,
+      "registers": 658.0,
+      "fmax_mhz_mean": 101.1,
+      "fmax_mhz_std": 1.0
+    },
+    "V2 (Trichina masking)": {
+      "seeds": 5,
+      "logic_elements": 9767.2,
+      "registers": 391.0,
+      "fmax_mhz_mean": 47.2,
+      "fmax_mhz_std": 0.2,
+      "cycles_per_block": 11,
+      "throughput_mbit_s": 549.0,
+      "random_bits_per_block": 3968
+    },
+    "V3 (DOM masking)": {
+      "seeds": 5,
+      "logic_elements": 9642.0,
+      "registers": 2314.0,
+      "fmax_mhz_mean": 110.7,
+      "fmax_mhz_std": 3.2,
+      "cycles_per_block": 61,
+      "throughput_mbit_s": 232.3,
+      "random_bits_per_block": 5888
+    }
+  }
+}
